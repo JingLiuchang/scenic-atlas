@@ -30,8 +30,8 @@ window.ATLAS_READY=(async()=>{
 """
     loader = loader.replace("Object.entries(ASSETS)", "Object.entries(" + json.dumps(assets) + ")")
     loader = loader.replace("PAYLOAD", pack)
-    page = page.replace('<link rel="stylesheet" href="style.css">',
-                        "<style>" + (site / "style.css").read_text(encoding="utf-8") + "</style>")
+    css = (site / "style.css").read_text(encoding="utf-8")
+    page = re.sub(r'<link rel="stylesheet" href="style\.css(?:\?v=\d+)?">', lambda _: "<style>" + css + "</style>", page)
     page = page.replace('<script src="icons.js">', "<script>" + loader + '</script><script src="icons.js">')
 
     def inline(match):

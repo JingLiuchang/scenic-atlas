@@ -58,10 +58,29 @@ function cityGeo(code,prov=view.province){if(!code)return null;
 function regionUI(){
  const p=regions.find(r=>r.code===view.province),c=cityGeo(view.city);
  $('#region-label').textContent=c?((p?.short===c.name||p?.name===c.name)?c.name:(p?.short+' · '+c.name)):(p?.name||'全国视图');
- $('#region-up').hidden=!p; $('#province').innerHTML='<option value="">全国</option>'+regions.map(r=>'<option value="'+r.code+'">'+esc(r.name)+'</option>').join('');$('#province').value=view.province;
+ updateRegionBack(p,c);
+ $('#province').innerHTML='<option value="">全国</option>'+regions.map(r=>'<option value="'+r.code+'">'+esc(r.name)+'</option>').join('');$('#province').value=view.province;
  const options=new Map();if(p){for(const r of catalog){if(r.provinceCode===p.code&&!options.has(r.cityCode))options.set(r.cityCode,cityGeo(r.cityCode,p.code)?.name||r.city)}}
  $('#city').innerHTML='<option value="">全部城市</option>'+[...options].sort((a,b)=>a[1].localeCompare(b[1],'zh-CN')).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
  $('#city').disabled=!p||!options.size;$('#city').value=view.city;
+}
+function updateRegionBack(province=regions.find(r=>r.code===view.province),city=cityGeo(view.city)){
+ const button=$('#region-up');
+ let target='';
+ if(map?.clusterViews.length)target='上一处地图范围';
+ else if(view.selected&&city)target=city.name+'全域';
+ else if(view.city&&province)target=province.name+'全域';
+ else if(province)target='全国视图';
+ button.hidden=!target;
+ button.title=target?'返回'+target:'';
+ button.setAttribute('aria-label',target?'返回上一级，'+target:'返回上一级');
+}
+function goUp(){
+ if(!map.backFromCluster()){
+   if(view.selected&&view.city)scope(view.province,view.city);
+   else scope(view.city?view.province:'');
+ }
+ if($('#region-up').hidden)$('#region-button').focus({preventScroll:true});
 }
 function scope(p='',c='',close=true){view.province=p;view.city=c;view.limit=40;view.selected=null;view.tab='overview';update({fit:true});if(close)hideRegion()}
 function hideRegion(){$('#region-pop').hidden=true;$('#region-button').setAttribute('aria-expanded','false')}
@@ -202,7 +221,7 @@ function bind(){
  case 'side-open':document.body.classList.add('drawer-open');hideRegion();break;
  case 'side-close':document.body.classList.remove('drawer-open');break;
  case 'region-button':{const pop=$('#region-pop');pop.hidden=!pop.hidden;btn.setAttribute('aria-expanded',!pop.hidden);break}
- case 'region-up':scope(view.city?view.province:'');break;
+ case 'region-up':hideRegion();goUp();break;
  case 'region-all':scope();break;
  case 'zoom-in':map.zoomAt(1.5);break;
  case 'zoom-out':map.zoomAt(1/1.5);break;
@@ -222,6 +241,7 @@ async function init(){
  [catalog,features,seats]=args;arrivals=Object.fromEntries(args[3].map(a=>[a.key,a]));geo=Object.fromEntries(kinds.map((k,i)=>[k,args[i+4]]));
  const terrain=new Image();terrain.onload=()=>map?.redraw();terrain.src=asset('assets/terrain.webp');
  const ev={spot:s=>selectSpot(s,true),province:name=>scope(catalog.find(s=>s.province===name)?.provinceCode||''),city:name=>{const s=filtered.find(s=>s.city===name);if(s)scope(s.provinceCode,s.cityCode)},geoProvince:p=>scope(p.code),geoCity:c=>{if(!catalog.some(s=>s.cityCode===c.code&&s.provinceCode===view.province))return false;scope(view.province,c.code);return true},pick:([lng,lat])=>{if(!picking)return false;if(lng< -180||lng>180||lat< -85||lat>85){toast('请选择有效的地图位置');return true}showPick(false);pointDialog(lng,lat);return true},group:showGroup};
+ ev.clusterViewChanged=()=>updateRegionBack();
  map=new ScenicMap($('#map'),geo,terrain,ev);regions=map.geo.provinces;cities=map.geo.cities;prep();homeChoices();await startPersonal();homeLabel();bind();view.selected=byId.has('jiuzhaigou')?'jiuzhaigou':catalog[0]?.id;update({fit:true});
  const detailResize=new ResizeObserver(()=>{if(!map)return;map.room();map.redraw()});detailResize.observe($('#detail'));
 }

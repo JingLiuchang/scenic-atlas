@@ -5,7 +5,7 @@ class ScenicMap {
     for(const [kind,collection] of Object.entries(geo)) {
       this.geo[kind]=collection.features.map(f=>this.prepare(f));
     }
-    this.records=[]; this.targets=[]; this.pointers=new Map(); this.bind();
+    this.records=[]; this.targets=[]; this.clusterViews=[]; this.pointers=new Map(); this.bind();
     this.ro=new ResizeObserver(()=>{this.size();this.fit()}); this.ro.observe(canvas);
     this.size();
   }
@@ -35,6 +35,7 @@ class ScenicMap {
   world(x,y){return [((x-this.ax)/this.zoom+this.cx)/this.ratio,-((y-this.ay)/this.zoom+this.cy)]}
   setData(records,selected,prov,city,fit=false) {this.records=records;this.selected=selected;this.province=prov;this.city=city;this.room();if(fit)this.fit();else this.redraw()}
   fit(){
+    if(this.clusterViews.length){this.clusterViews.length=0;this.events.clusterViewChanged()}
     if(!this.w||!this.h)return;
     this.room();
     let b=this.city?.bounds||this.province?.bounds;
@@ -47,6 +48,12 @@ class ScenicMap {
   pointBounds(rows){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const s of rows){const x=s.lng*this.ratio,y=-s.lat;b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}return b}
   setBounds(b){const w=Math.max(130,this.right-40),h=Math.max(120,this.bottom-(innerWidth<=640?74:96));this.cx=(b[0]+b[2])/2;this.cy=(b[1]+b[3])/2;this.zoom=Math.max(3,Math.min(12000,w/Math.max(.08,b[2]-b[0]),h/Math.max(.08,b[3]-b[1])));this.redraw()}
   zoomAt(mult,x=this.ax,y=this.ay){const pt=this.world(x,y);this.zoom=Math.max(3,Math.min(20000,this.zoom*mult));this.cx=pt[0]*this.ratio-(x-this.ax)/this.zoom;this.cy=-pt[1]-(y-this.ay)/this.zoom;this.redraw()}
+  backFromCluster(){
+    const previous=this.clusterViews.pop();
+    if(!previous)return false;
+    this.cx=previous.cx;this.cy=previous.cy;this.zoom=previous.zoom;
+    this.redraw();this.events.clusterViewChanged();return true;
+  }
   redraw(){if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw()})}
   bind(){
     const el=this.el,tip=document.querySelector('#map-tip');
@@ -80,7 +87,9 @@ class ScenicMap {
       if(!this.province&&prov.size===1){this.events.province(rows[0].province);return}
       if(this.province&&!this.city&&city.size===1){this.events.city(rows[0].city);return}
       const b=this.pointBounds(rows);if(Math.max(b[2]-b[0],b[3]-b[1])*this.zoom<8){this.events.group(rows);return}
+      this.clusterViews.push({cx:this.cx,cy:this.cy,zoom:this.zoom});
       const old=this.zoom;this.setBounds(b);if(this.zoom<old*1.25){this.zoom=old*1.65;this.redraw()}
+      this.events.clusterViewChanged();
     }return}
     const [lon,lat]=this.world(p.x,p.y),ctx=this.g;ctx.save();ctx.setTransform(1,0,0,1,0,0);
     const find=features=>features.find(f=>ctx.isPointInPath(f.path,lon*this.ratio,-lat,'evenodd'));

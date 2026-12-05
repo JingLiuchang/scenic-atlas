@@ -4,10 +4,12 @@ function showSixWelcome() {
     if(localStorage.getItem(key))return;
     localStorage.setItem(key,'shown');
   } catch {}
-  if(!Object.values(marks).some(AtlasSix.includes))sixSeedDialog(true);
+  if(!Object.values(marks).some(AtlasSix.includes))sixSeedDialog('welcome');
 }
 
-function sixSeedDialog(first=false) {
+function sixSeedDialog(origin='import') {
+  const first=origin==='welcome';
+  const fromFootprints=origin==='footprints';
   const original=new Set(catalog.filter(s=>marks[s.id]?.sixSeed).map(s=>s.id));
   const selected=new Set(original);
   const ranked=[...catalog].sort((a,b)=>Number(original.has(b.id))-Number(original.has(a.id)) ||
@@ -18,7 +20,7 @@ function sixSeedDialog(first=false) {
     '<label class="form-field">搜索景区或城市<input id="six-search" type="search" placeholder="如 九寨沟、黄山、张家界"></label>'+
     '<div id="six-options" class="six-options" role="group" aria-label="去过且特别喜欢的景区"></div>'+
     '<p id="six-count" class="smallnote" role="status"></p><div class="modal-actions"><button class="secondary" id="six-later">'+
-    (first?'暂时跳过':'取消')+'</button><button class="primary" id="six-save">保存并查看提示词</button></div>');
+    (first?'暂时跳过':'取消')+'</button><button class="primary" id="six-save">'+(fromFootprints?'保存评分':'保存并查看提示词')+'</button></div>');
   const list=$('#six-options'), search=$('#six-search'), status=$('#six-count');
   const count=()=>{status.textContent='已选 '+selected.size+' 处'};
   function render() {
@@ -41,13 +43,20 @@ function sixSeedDialog(first=false) {
     count();
   };
   search.oninput=()=>{limit=30;list.scrollTop=0;render()};
-  $('#six-later').onclick=()=>first?$('#modal').close():sixImportDialog();
+  $('#six-later').onclick=()=>origin==='import'?sixImportDialog():$('#modal').close();
   $('#six-save').onclick=async event=>{
     const button=event.currentTarget;button.disabled=true;
     try {
       const changed=await recordStore.editMany(AtlasSix.seedChanges(original,selected));
       if(changed)cloudSync.schedule(900,true);
-      if(button.isConnected && $('#modal').open)sixImportDialog();
+      if(!button.isConnected || !$('#modal').open)return;
+      if(fromFootprints){
+        $('#modal').close();
+        view.footTab='six';
+        renderFoot();
+        $('#foot-page [data-action="six-rate"]').focus({preventScroll:true});
+        toast('个人 6A 评分已保存');
+      }else sixImportDialog();
     }catch{status.textContent='未能保存，请重试。';button.disabled=false}
   };
   render();

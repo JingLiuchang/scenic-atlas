@@ -66,7 +66,7 @@ function sixImportDialog() {
   const seeds=catalog.filter(s=>marks[s.id]?.sixSeed).length;
   const total=catalog.filter(s=>AtlasSix.includes(marks[s.id])).length;
   openModal('导入个人 6A',
-    '<h3 class="info-title">向 AI 获取推荐</h3><p class="modal-copy">复制你的 '+seeds+' 处亲选样本、已有推荐和 JSON 示例，粘贴给你常用的 AI。</p>'+
+    '<h3 class="info-title">向 AI 获取推荐</h3><p class="modal-copy">提示词包含你的 '+seeds+' 处亲选样本、已有推荐、JSON 示例和本版地图的完整 5A 名录。复制后粘贴给你常用的 AI。</p>'+
     '<div class="data-actions"><button class="primary" id="six-copy">复制 AI 提示词</button><button class="secondary" id="six-edit">编辑亲选样本</button></div>'+
     '<details class="six-prompt"><summary>查看完整提示词</summary><textarea id="six-prompt" readonly rows="5" aria-label="完整 AI 提示词"></textarea></details>'+
     '<hr class="spacerline"><label class="form-field">粘贴 AI 返回的 JSON<textarea id="six-input" rows="4" spellcheck="false" placeholder=\'{"format":"shanhe-6a","version":1,"ids":[]}\'></textarea></label>'+

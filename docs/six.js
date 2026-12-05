@@ -15,20 +15,26 @@ const AtlasSix = (() => {
   }
 
   function prompt(catalog, marks) {
-    const candidate = s => [s.id, s.displayName || s.name, s.province, s.city, s.feature?.type || s.type].join(' | ');
+    const row = (s, name) => [s.id, name, s.province, s.city, s.feature?.type || s.type].join(' | ');
+    const personalRow = s => row(s, s.displayName || s.name);
     const seeds = catalog.filter(s => marks[s.id]?.visited && marks[s.id]?.sixSeed);
     const suggestions = catalog.filter(s => marks[s.id]?.sixAI && !marks[s.id]?.sixSeed);
+    const fiveStar = catalog.filter(s => s.level === 5);
     return [
       '请为我的旅行地图推荐可以列为「个人 6A」的景区。「个人 6A」代表我特别珍视的景区，官方等级保持原样。',
       '根据我亲自去过且特别喜欢的样本推断旅行偏好，综合自然风景、文化与历史价值、独特性和知名度，按照与我的偏好契合的程度排序。若我没有填写样本，请依据这些维度给出少量通用候选。',
-      '请推荐你能确认是中国官方 5A 级的景区，跳过下方两个清单中已有的景区。没有合适的推荐时可以返回空数组。只输出一个 JSON 对象，格式如下：',
+      '请参考文末的 5A 名录选择景区，跳过我亲选的景区和已收录的 AI 推荐。没有合适的推荐时可以返回空数组。只输出一个 JSON 对象，格式如下：',
       '{"format":"shanhe-6a","version":1,"ids":[]}',
       '例如：{"format":"shanhe-6a","version":1,"ids":["mount-tai","苏州园林"]}',
-      '示例仅说明格式。ids 的每一项填写景区的中文名或完整官方名称。已知地图中的准确 ID 时也可以填 ID。请勿猜测英文 ID。不要添加解释、理由或其他字段。',
+      '示例仅说明格式。请在 ids 中优先填写参考名录第一列的原始 ID，也可以填写能唯一匹配的景区中文名。不要添加解释、理由或其他字段。',
       '我去过且特别喜欢的景区（ID | 景区 | 省 | 市 | 类型）',
-      ...seeds.map(candidate), ...(seeds.length ? [] : ['（还没有样本）']),
+      ...seeds.map(personalRow), ...(seeds.length ? [] : ['（还没有样本）']),
       '已收录的 AI 推荐（仅用于去重）',
-      ...suggestions.map(candidate), ...(suggestions.length ? [] : ['（无）'])
+      ...suggestions.map(personalRow), ...(suggestions.length ? [] : ['（无）']),
+      '',
+      '本版地图完整 5A 参考名录，共 ' + fiveStar.length + ' 处（ID | 景区名称 | 省 | 市 | 类型）',
+      ...fiveStar.map(s => row(s, s.officialName || s.displayName || s.name)),
+      '5A 名录结束（共 ' + fiveStar.length + ' 处）'
     ].join('\n');
   }
 

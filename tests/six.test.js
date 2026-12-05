@@ -6,14 +6,19 @@ const catalog=require('../docs/data/catalog.json');
 const byId=new Map(catalog.map(spot=>[spot.id,spot]));
 const output=ids=>JSON.stringify({format:'shanhe-6a',version:1,ids});
 
-test('the prompt includes only personal lists and places an importable example after the template',()=>{
+test('the prompt includes the personal lists, an importable example and every mapped 5A once in the reference list',()=>{
   const marks={huangshan:{sixSeed:true,visited:true},jiuzhaigou:{sixAI:true},other:{want:true}};
   const prompt=six.prompt(catalog,marks);
-  const [samples,existing]=prompt.split('已收录的 AI 推荐');
+  const [personal,reference]=prompt.split('\n本版地图完整 5A 参考名录，共 ');
+  const [samples,existing]=personal.split('\n已收录的 AI 推荐');
   assert.match(samples,/huangshan \|/);assert.doesNotMatch(samples,/jiuzhaigou \|/);
   assert.match(existing,/jiuzhaigou \|/);
-  assert.doesNotMatch(prompt,/完整.*5A 名录/);
-  const lines=prompt.split('\n');
+  const expected=catalog.filter(s=>s.level===5);
+  const [title,...entries]=reference.split('\n');
+  assert.match(title,new RegExp('^'+expected.length+' 处'));
+  assert.equal(entries.pop(),'5A 名录结束（共 '+expected.length+' 处）');
+  assert.deepEqual(entries,expected.map(s=>[s.id,s.officialName,s.province,s.city,s.type].join(' | ')));
+  const lines=personal.split('\n');
   const rows=lines.filter(line=>/^[a-z0-9-]+ \| /.test(line));
   assert.deepEqual(rows.map(row=>row.split(' | ')[0]),['huangshan','jiuzhaigou']);
   const template=lines.indexOf(output([]));

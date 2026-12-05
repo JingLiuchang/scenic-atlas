@@ -151,11 +151,15 @@ class ScenicMap {
       const amber=b.rows.every(s=>s.level===4);
       g.beginPath();g.arc(b.x,b.y,r+(n===1?1.1:3.0),0,Math.PI*2);g.fillStyle=n===1?'#ffffeac9':amber?'#f2d9a5aa':'#c1d5b1bd';g.fill();
       g.beginPath();g.arc(b.x,b.y,r,0,Math.PI*2);g.fillStyle=n===1?(amber?'#c68b42':'#236e4f'):(amber?'#bd9149':n<10?'#7b9e70':n<100?'#5a8661':'#396c4f');g.fill();g.strokeStyle='#f4f5dc';g.lineWidth=1;g.stroke();
+      if(b.rows.some(this.events.isPersonalSix)){
+        g.strokeStyle='#765193';g.lineWidth=2.5;g.beginPath();g.arc(b.x,b.y,r+2,0,Math.PI*2);g.stroke();
+        if(n===1){g.fillStyle='#765193';g.fill()}
+      }
       if(n>1)this.text(String(n),b.x,b.y+.2,n>999?9:10.5,'#fffff6',700,null);
       this.targets.push({x:b.x,y:b.y,r:r+4,one:n===1?one:null,rows:b.rows,label:n===1?one.displayName:n+' 处景区 · 点击展开'});
     }
     if(selected){const [x,y]=selected,s=this.selected;const title=s.shortName||s.displayName;const label=title.length>10?title.slice(0,9)+'…':title;g.font='650 13px "PingFang SC",system-ui';const w=g.measureText(label).width+19;
-      g.save();g.translate(x,y);g.shadowColor='#293a3055';g.shadowBlur=4;g.shadowOffsetY=2;g.beginPath();g.moveTo(0,1);g.bezierCurveTo(-4,-6,-13,-12,-13,-21);g.arc(0,-21,13,Math.PI,2*Math.PI);g.bezierCurveTo(13,-12,4,-5,0,1);g.fillStyle='#18513e';g.fill();g.shadowBlur=0;g.strokeStyle='#fffef0';g.lineWidth=2;g.stroke();g.beginPath();g.arc(0,-21,4.1,0,Math.PI*2);g.fillStyle='#f2de94';g.fill();g.restore();
+      g.save();g.translate(x,y);g.shadowColor='#293a3055';g.shadowBlur=4;g.shadowOffsetY=2;g.beginPath();g.moveTo(0,1);g.bezierCurveTo(-4,-6,-13,-12,-13,-21);g.arc(0,-21,13,Math.PI,2*Math.PI);g.bezierCurveTo(13,-12,4,-5,0,1);g.fillStyle=this.events.isPersonalSix(s)?'#765193':'#18513e';g.fill();g.shadowBlur=0;g.strokeStyle='#fffef0';g.lineWidth=2;g.stroke();g.beginPath();g.arc(0,-21,4.1,0,Math.PI*2);g.fillStyle='#f2de94';g.fill();g.restore();
       const bx=x-w/2,by=y-59;g.beginPath();g.roundRect(bx,by,w,22,5);g.fillStyle='#fffef4';g.fill();g.strokeStyle='#78987a';g.lineWidth=1;g.stroke();this.text(label,x,by+11,12,'#23543d',680,null);this.targets.push({x,y:y-16,r:18,rect:[bx,by,bx+w,by+22],one:s,label:title});
     }
     if(!this.province&&z<26&&this.right>480&&this.h>500)this.inset();

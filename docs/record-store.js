@@ -44,7 +44,8 @@ class AtlasRecordStore {
           const q=st.get('records');let next;
           q.onsuccess=()=>{
             try {const old=q.result?AtlasRecords.parse(q.result):null;next=change(old);
-              if(!old||AtlasRecords.encode(old)!==AtlasRecords.encode(next))st.put(next,'records');
+              const encoded=AtlasRecords.encode(next);
+              if(!old||AtlasRecords.encode(old)!==encoded)st.put(JSON.parse(encoded),'records');
             } catch(e){reject(e);tx.abort()}
           };
           tx.oncomplete=()=>resolve(next);
@@ -63,15 +64,24 @@ class AtlasRecordStore {
     const task=this.queue.then(run);this.queue=task.catch(()=>{});return task;
   }
   async edit(id,field,value) {
+    return this.editMany([{id,field,value}]);
+  }
+  async editMany(changes) {
+    let count=0;
     await this.transact(current=>{
       const doc=AtlasRecords.merge(this.state,current||AtlasRecords.empty());
-      const old=field==='home'?doc.home:doc.spots[id]?.[field];
-      const revision={value,t:Math.max(Date.now(),(old?.t||0)+1),by:this.writer};
-      if(field==='home')doc.home=revision;
-      else (doc.spots[id]||(doc.spots[id]={}))[field]=revision;
+      for(const {id,field,value} of changes){
+        const old=field==='home'?doc.home:doc.spots[id]?.[field];
+        if(old?.value===value||(!old&&value===false))continue;
+        const revision={value,t:Math.max(Date.now(),(old?.t||0)+1),by:this.writer};
+        if(field==='home')doc.home=revision;
+        else (doc.spots[id]||(doc.spots[id]={}))[field]=revision;
+        count++;
+      }
       return doc;
     });
-    this.channel?.postMessage('changed');
+    if(count)this.channel?.postMessage('changed');
+    return count;
   }
   async include(incoming) {
     await this.transact(current=>AtlasRecords.merge(this.state,current||AtlasRecords.empty(),incoming));

@@ -30,3 +30,21 @@
 #region-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(min-width:641px){.has-detail .mapbar{max-width:calc(100% - var(--card) - var(--card-gap) - 40px)}}
 @media(max-width:640px){.mapbar{max-width:calc(100% - 20px);gap:5px}.mapbar .back-region{padding:0 9px}.popover{top:60px}}
+.header-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.header-actions .home-button{margin-left:0}
+.six-import-button,.six-spot{color:#664583;border:1px solid #d9c8e2;background:#f4edf7;border-radius:7px;font-weight:620}
+.six-import-button{padding:10px 12px;white-space:nowrap;font-size:14px}
+.six-spot{font-size:12px;padding:5px 9px;margin-top:5px}
+.six-spot[aria-pressed=true],.grade-six{background:#eee1f4;color:#674282}
+.dot.six{background:#765193}
+.chips[data-filter=level]{flex-wrap:wrap}
+.six-options{max-height:min(35dvh,290px);overflow:auto;border-block:1px solid var(--line)}
+.six-option{display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;border-bottom:1px solid #edf0e9}
+.six-option input{width:17px;height:17px;accent-color:#765193;flex:none}
+.six-option strong,.six-option small{display:block}.six-option strong{font-size:14px}.six-option small{color:var(--muted);font-size:12px}
+.six-prompt{margin:12px 0;color:var(--muted);font-size:13px}.six-prompt summary{cursor:pointer}
+#six-prompt,#six-input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:7px;background:#fffefa;color:var(--ink);font:14px/1.45 ui-monospace,monospace;resize:vertical}
+#six-feedback{color:var(--green);font-size:14px;overflow-wrap:anywhere}#six-feedback.six-error{color:#a23d2f}
+.map-legend:has(#six-legend:not([hidden])){flex-wrap:wrap;max-width:calc(100% - 70px)}
+@media(max-width:640px){.header-actions{gap:5px}.six-import-button{font-size:12px;padding:7px}.six-spot{font-size:11px}.header-actions .home-button{padding:7px}}
+@media(max-width:460px){#home-open span,#home-open .ic:last-child{display:none}#home-open .ic:first-child{display:block}.topbar{gap:6px}.mainnav{gap:6px}}

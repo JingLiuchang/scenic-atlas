@@ -37,7 +37,7 @@ test('old browser data imports once at a revision older than later edits',()=>{
  assert.equal(records.display(combined).marks.hill,undefined);assert.equal(records.display(combined).home.name,'杭州');
 });
 test('malformed backups, unsafe keys and unknown schema versions fail without rewriting state',()=>{
- for(const bad of [{}, {...records.empty(),version:2}, {...records.empty(),spots:JSON.parse('{"__proto__":{}}')},
+ for(const bad of [{}, {...records.empty(),version:3}, {...records.empty(),spots:JSON.parse('{"__proto__":{}}')},
  delta('a','visited','yes',1),delta(null,'home',{...home,lat:190},5)]){
     assert.throws(()=>records.parse(bad));
  }

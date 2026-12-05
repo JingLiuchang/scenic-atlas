@@ -10,7 +10,7 @@ const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('shanhe.v1.'+k))??
 const view={level:'',type:'',status:'',search:'',province:'',city:'',selected:null,tab:'overview',page:'explore',footTab:'visited',limit:40};
 let catalog=[],byId=new Map(),filtered=[],map,geo,seats,features,arrivals={},regions=[],cities=[],homeOptions=[],picking=false,toastTimer;
 let marks=Object.create(null),home=null;
-const grade=s=>'<span class="grade '+(s.level===4?'g4':'')+'">'+s.level+'A</span>';
+const grade=s=>'<span class="grade '+(s.level===4?'g4':'')+'">'+s.level+'A</span>'+(AtlasSix.includes(marks[s.id])?'<span class="grade grade-six">个人 6A</span>':'');
 const iconic={'jiuzhaigou':'jiuzhaigou','huangshan':'huangshan','forbidden-city':'gugong','west-lake':'xihu','zhangjiajie-tianmen-mountain':'wulingyuan','li-river-yangshuo':'lijiver','great-wall-mutianyu':'badaling','terracotta-army':'terracotta','shanghai-yu-garden':'yuyuan','wuhou-shrine-jinli':'wuhou','potala-palace':'potala','lijiang-old-town':'lijiang'};
 const assetPhoto=p=>p?.photo?asset('assets/'+p.photo):p?.image||'';
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2800)}
@@ -29,12 +29,13 @@ function drawFilters(){
   document.querySelectorAll('.chips').forEach(group=>group.querySelectorAll('button').forEach(btn=>{const on=btn.dataset.val===view[group.dataset.filter];btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',on)}));$('#search').value=view.search;
 }
 function qualify(s){
-  return (!view.level||s.level===Number(view.level))&&(!view.type||(s.feature?.type||s.type)===view.type)&&(!view.province||s.provinceCode===view.province)&&(!view.city||s.cityCode===view.city)&&(!view.search||s.searchable.includes(view.search.toLowerCase().trim()))&&(!view.status||(view.status==='unvisited'?!marks[s.id]?.visited:!!marks[s.id]?.[view.status]));
+  return (view.level==='6'?AtlasSix.includes(marks[s.id]):(!view.level||s.level===Number(view.level)))&&(!view.type||(s.feature?.type||s.type)===view.type)&&(!view.province||s.provinceCode===view.province)&&(!view.city||s.cityCode===view.city)&&(!view.search||s.searchable.includes(view.search.toLowerCase().trim()))&&(!view.status||(view.status==='unvisited'?!marks[s.id]?.visited:!!marks[s.id]?.[view.status]));
 }
 function update({fit=false,keepList=false}={}){
   if(!catalog.length)return;
   filtered=catalog.filter(qualify);
   if(view.selected&&!filtered.some(s=>s.id===view.selected))view.selected=filtered[0]?.id||null;
+  $('#six-legend').hidden=!filtered.some(s=>AtlasSix.includes(marks[s.id]));
   drawFilters();renderList(keepList);renderDetail();regionUI();
   const p=regions.find(r=>r.code===view.province),c=cityGeo(view.city);
   map.setData(filtered,byId.get(view.selected),p,c,fit);
@@ -133,7 +134,7 @@ function transport(s){const f=s.feature,end=arrivals[f?.key];
 function renderDetail(){
  const panel=$('#detail'),s=byId.get(view.selected);panel.hidden=!s;$('.map-area').classList.toggle('has-detail',!!s);if(!s){panel.innerHTML='';return}
  const f=s.feature,p=photoFor(s),state=marks[s.id]||{},img=p?assetPhoto(p):locatorArt(s);
- panel.innerHTML='<div class="detail-scroll"><div class="hero-photo"><img class="hero-img" src="'+esc(img)+'" alt="'+esc(p?.alt||s.displayName+'位置示意图')+'">'+(!p?'<span class="geo-caption">景区位置图</span>':'')+'<div class="hero-label"><span class="badge">'+s.level+'A 级景区</span><span class="badge badge-type">'+ic((f?.type||s.type)==='自然'?'leaf':'temple')+esc(f?.type||s.type)+'景观</span></div><button class="close-detail" data-action="close" aria-label="关闭详情">'+ic('close')+'</button>'+(p?'<button class="photo-credit" data-action="photo" aria-label="查看图片与署名" title="查看图片与署名">'+ic('camera')+'</button>':'<button class="no-photo-link" data-action="find-photo">'+ic('camera')+'查找实景</button>')+'</div><div class="detail-body"><h2>'+esc(s.displayName)+'</h2><p class="location">'+ic('pin')+esc(locationText(s))+'</p><div class="detail-tabs" aria-label="详情栏目">'+[['overview','概览'],['route','交通'],['more','资料']].map(([k,n])=>'<button data-tab="'+k+'" class="'+(view.tab===k?'active':'')+'">'+n+'</button>').join('')+'</div><div class="detail-tab-content">'+(view.tab==='overview'?overview(s):view.tab==='route'?transport(s):details(s))+'</div></div></div><div class="detail-actions"><button class="primary '+(state.visited?'saved':'')+'" data-action="visited" aria-pressed="'+!!state.visited+'">'+ic('check')+(state.visited?'已去过':'标记去过')+'</button><button class="secondary '+(state.want?'saved':'')+'" data-action="want" aria-pressed="'+!!state.want+'">'+ic('bookmark')+(state.want?'已想去':'想去')+'</button></div>';
+ panel.innerHTML='<div class="detail-scroll"><div class="hero-photo"><img class="hero-img" src="'+esc(img)+'" alt="'+esc(p?.alt||s.displayName+'位置示意图')+'">'+(!p?'<span class="geo-caption">景区位置图</span>':'')+'<div class="hero-label"><span class="badge">'+s.level+'A 级景区</span><span class="badge badge-type">'+ic((f?.type||s.type)==='自然'?'leaf':'temple')+esc(f?.type||s.type)+'景观</span></div><button class="close-detail" data-action="close" aria-label="关闭详情">'+ic('close')+'</button>'+(p?'<button class="photo-credit" data-action="photo" aria-label="查看图片与署名" title="查看图片与署名">'+ic('camera')+'</button>':'<button class="no-photo-link" data-action="find-photo">'+ic('camera')+'查找实景</button>')+'</div><div class="detail-body"><h2>'+esc(s.displayName)+'</h2><p class="location">'+ic('pin')+esc(locationText(s))+'</p><button class="six-spot" data-action="six-toggle" aria-pressed="'+AtlasSix.includes(state)+'">'+(state.sixSeed?'亲选 6A · 移除':state.sixAI?'AI 推荐 6A · 移除':'去过且特别喜欢 · 评为 6A')+'</button><div class="detail-tabs" aria-label="详情栏目">'+[['overview','概览'],['route','交通'],['more','资料']].map(([k,n])=>'<button data-tab="'+k+'" class="'+(view.tab===k?'active':'')+'">'+n+'</button>').join('')+'</div><div class="detail-tab-content">'+(view.tab==='overview'?overview(s):view.tab==='route'?transport(s):details(s))+'</div></div></div><div class="detail-actions"><button class="primary '+(state.visited?'saved':'')+'" data-action="visited" aria-pressed="'+!!state.visited+'">'+ic('check')+(state.visited?'已去过':'标记去过')+'</button><button class="secondary '+(state.want?'saved':'')+'" data-action="want" aria-pressed="'+!!state.want+'">'+ic('bookmark')+(state.want?'已想去':'想去')+'</button></div>';
  const cover=panel.querySelector('.hero-img');if(p&&!f)cover.onerror=()=>{cover.onerror=null;cover.src=locatorArt(s);cover.alt=s.displayName+'位置示意图';cover.insertAdjacentHTML('afterend','<span class="geo-caption">景区位置图</span>')};
 }
 function details(s){const p=photoFor(s),joint=s.feature&&['wulingyuan','badaling'].includes(s.feature.key);
@@ -141,13 +142,15 @@ function details(s){const p=photoFor(s),joint=s.feature&&['wulingyuan','badaling
 }
 async function toggleMark(id,k){
  const before=!!marks[id]?.[k];
- try{await recordStore.edit(id,k,!before);cloudSync.schedule(900,true);
+ try{const changes=[{id,field:k,value:!before}];
+ if(k==='visited'&&before)changes.push({id,field:'sixSeed',value:false});
+ await recordStore.editMany(changes);cloudSync.schedule(900,true);
  toast(recordStore.issue||(k==='visited'?(before?'已移除到访记录':'已记录这处足迹'):(before?'已从想去中移除':'已加入想去清单')))}
  catch{toast('未能保存这次更改，请重试或导出原记录。')}
 }
 function setPage(name,render=true){view.page=name;const foot=name==='foot';$('#foot-page').hidden=!foot;$('#sidebar').style.display=foot?'none':'';$('.map-area').hidden=foot;document.body.classList.remove('drawer-open');document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===name);b.setAttribute('aria-current',b.dataset.view===name?'page':'false')});if(render){if(foot)renderFoot();else{map?.size();map?.fit()}}}
-function renderFoot(){const visited=catalog.filter(s=>marks[s.id]?.visited),wanted=catalog.filter(s=>marks[s.id]?.want),rows=view.footTab==='visited'?visited:wanted;
- $('#foot-page').innerHTML='<div class="foot-hero"><div><h1>我的足迹</h1><p>记录走过的景区，也留住下一站的念想。</p></div><div class="foot-stats"><span><b>'+fmt(visited.length)+'</b>去过的景区</span><span><b>'+fmt(new Set(visited.map(s=>s.province)).size)+'</b>到访省区</span><span><b>'+fmt(wanted.length)+'</b>想去的景区</span></div></div><div class="foot-tools"><button class="secondary" data-action="data">'+ic('layers')+'备份与同步</button><span class="smallnote" data-sync-message>'+esc(cloudSync?.message||'仅保存在此设备')+'</span></div><div class="foot-tabs"><button data-foot="visited" class="'+(view.footTab==='visited'?'active':'')+'">去过 ('+visited.length+')</button><button data-foot="want" class="'+(view.footTab==='want'?'active':'')+'">想去 ('+wanted.length+')</button></div>'+(rows.length?'<div class="footgrid">'+rows.map(s=>row(s,'footcard')).join('')+'</div>':'<div class="footempty">'+ic(view.footTab==='visited'?'foot':'bookmark')+'<h2>'+ (view.footTab==='visited'?'还没有到访记录':'想去清单是空的')+'</h2><p>在景区详情里点击「'+(view.footTab==='visited'?'标记去过':'想去')+'」，这里就会保存你的记录。</p><button class="primary" data-view="explore">'+ic('compass')+'探索地图</button></div>');
+function renderFoot(){const visited=catalog.filter(s=>marks[s.id]?.visited),wanted=catalog.filter(s=>marks[s.id]?.want),personal=catalog.filter(s=>AtlasSix.includes(marks[s.id])),rows=({visited,want:wanted,six:personal})[view.footTab];
+ $('#foot-page').innerHTML='<div class="foot-hero"><div><h1>我的足迹</h1><p>记录走过的景区，也留住下一站的念想。</p></div><div class="foot-stats"><span><b>'+fmt(visited.length)+'</b>去过的景区</span><span><b>'+fmt(new Set(visited.map(s=>s.province)).size)+'</b>到访省区</span><span><b>'+fmt(wanted.length)+'</b>想去的景区</span></div></div><div class="foot-tools"><button class="secondary" data-action="data">'+ic('layers')+'备份与同步</button><span class="smallnote" data-sync-message>'+esc(cloudSync?.message||'仅保存在此设备')+'</span></div><div class="foot-tabs"><button data-foot="visited" class="'+(view.footTab==='visited'?'active':'')+'">去过 ('+visited.length+')</button><button data-foot="want" class="'+(view.footTab==='want'?'active':'')+'">想去 ('+wanted.length+')</button><button data-foot="six" class="'+(view.footTab==='six'?'active':'')+'">个人 6A ('+personal.length+')</button></div>'+(rows.length?'<div class="footgrid">'+rows.map(s=>row(s,'footcard')).join('')+'</div>':'<div class="footempty">'+ic(view.footTab==='visited'?'foot':'bookmark')+'<h2>'+ (view.footTab==='visited'?'还没有到访记录':view.footTab==='six'?'还没有个人 6A':'想去清单是空的')+'</h2><p>'+(view.footTab==='six'?'可从右上角导入 AI 推荐，或在景区详情中添加亲选 6A。':'在景区详情里点击「'+(view.footTab==='visited'?'标记去过':'想去')+'」，这里就会保存你的记录。')+'</p><button class="primary" data-view="explore">'+ic('compass')+'探索地图</button></div>');
 }
 function openModal(title,inner){
  const modal=$('#modal');$('#modal-body').innerHTML='<div class="modal-head"><h2>'+esc(title)+'</h2><button class="iconbutton" data-action="modal-close" aria-label="关闭窗口">'+ic('close')+'</button></div>'+inner;
@@ -188,6 +191,8 @@ function showGroup(rows){openModal('同位置景区','<div class="group-list">'+
 function handleAction(a){if(dataAction(a))return;const s=byId.get(view.selected);
  switch(a){
  case 'close':view.selected=null;update({fit:true,keepList:true});break;
+ case 'six-import':sixImportDialog();break;
+ case 'six-toggle':toggleSix(s);break;
  case 'home':homeDialog();break;
  case 'clear-home':setHome(null);break;
  case 'route-tab':view.tab='route';renderDetail();break;
@@ -242,8 +247,10 @@ async function init(){
  const terrain=new Image();terrain.onload=()=>map?.redraw();terrain.src=asset('assets/terrain.webp');
  const ev={spot:s=>selectSpot(s,true),province:name=>scope(catalog.find(s=>s.province===name)?.provinceCode||''),city:name=>{const s=filtered.find(s=>s.city===name);if(s)scope(s.provinceCode,s.cityCode)},geoProvince:p=>scope(p.code),geoCity:c=>{if(!catalog.some(s=>s.cityCode===c.code&&s.provinceCode===view.province))return false;scope(view.province,c.code);return true},pick:([lng,lat])=>{if(!picking)return false;if(lng< -180||lng>180||lat< -85||lat>85){toast('请选择有效的地图位置');return true}showPick(false);pointDialog(lng,lat);return true},group:showGroup};
  ev.clusterViewChanged=()=>updateRegionBack();
+ ev.isPersonalSix=s=>AtlasSix.includes(marks[s.id]);
  map=new ScenicMap($('#map'),geo,terrain,ev);regions=map.geo.provinces;cities=map.geo.cities;prep();homeChoices();await startPersonal();homeLabel();bind();view.selected=byId.has('jiuzhaigou')?'jiuzhaigou':catalog[0]?.id;update({fit:true});
  const detailResize=new ResizeObserver(()=>{if(!map)return;map.room();map.redraw()});detailResize.observe($('#detail'));
+ showSixWelcome();
 }
 init().catch(err=>{console.error(err);$('#result-count').textContent='载入失败';$('#result-list').innerHTML='<div class="empty">景区数据未能载入。<br><button class="linkbtn" onclick="location.reload()">重新载入</button></div>'});
 async function findPhotos(s){

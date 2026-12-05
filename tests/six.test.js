@@ -6,24 +6,46 @@ const catalog=require('../docs/data/catalog.json');
 const byId=new Map(catalog.map(spot=>[spot.id,spot]));
 const output=ids=>JSON.stringify({format:'shanhe-6a',version:1,ids});
 
-test('the complete 5A catalogue and first-hand samples travel in the prompt',()=>{
+test('the prompt includes only personal lists and places an importable example after the template',()=>{
   const marks={huangshan:{sixSeed:true,visited:true},jiuzhaigou:{sixAI:true},other:{want:true}};
   const prompt=six.prompt(catalog,marks);
-  const [personal,official]=prompt.split('本版完整 5A 名录');
-  const [samples,existing]=personal.split('已收录的 AI 推荐');
+  const [samples,existing]=prompt.split('已收录的 AI 推荐');
   assert.match(samples,/huangshan \|/);assert.doesNotMatch(samples,/jiuzhaigou \|/);
   assert.match(existing,/jiuzhaigou \|/);
-  assert.deepEqual(official.split('\n').slice(1).map(row=>row.split(' | ')[0]),catalog.filter(s=>s.level===5).map(s=>s.id));
+  assert.doesNotMatch(prompt,/完整.*5A 名录/);
+  const lines=prompt.split('\n');
+  const rows=lines.filter(line=>/^[a-z0-9-]+ \| /.test(line));
+  assert.deepEqual(rows.map(row=>row.split(' | ')[0]),['huangshan','jiuzhaigou']);
+  const template=lines.indexOf(output([]));
+  assert.ok(template>=0);
+  const example=lines[template+1];
+  assert.match(example,/^例如：/);
+  assert.deepEqual(six.parse(example.slice('例如：'.length),byId),['mount-tai','suzhou-gardens']);
 });
 
 test('AI format validates the entire payload, accepts a JSON fence, and deduplicates',()=>{
   const wrap=String.fromCharCode(96).repeat(3);
   assert.deepEqual(six.parse(wrap+'json\n'+output(['huangshan','huangshan'])+'\n'+wrap,byId),['huangshan']);
   for(const bad of ['broken','[]',output(['huangshan','unknown']),output([catalog.find(s=>s.level===4).id]),
-    output(['黄山']),output([{}]),'{"format":"shanhe-6a","version":2,"ids":[]}', '{"format":"shanhe-6a","version":1,"ids":[],"want":true}']){
+    output([' ']),output([{}]),'{"format":"shanhe-6a","version":2,"ids":[]}', '{"format":"shanhe-6a","version":1,"ids":[],"want":true}']){
     assert.throws(()=>six.parse(bad,byId));
   }
   assert.deepEqual(six.parse(output([]),byId),[]);
+});
+
+test('import resolves exact names and IDs to a unique 5A, preserving order and rejecting ambiguous names',()=>{
+  const tai=byId.get('mount-tai');
+  assert.deepEqual(six.parse(output(['苏州园林',tai.officialName,'mount-tai','suzhou-gardens',tai.name]),byId),['suzhou-gardens','mount-tai']);
+  const spots=[
+    {id:'first',name:'同名景区',displayName:'北山公园',level:5,province:'甲省',city:'甲市'},
+    {id:'second',name:'同名景区',level:5,province:'乙省',city:'乙市'},
+    {id:'third',name:'四级景区',level:4}
+  ];
+  const sample=new Map(spots.map(s=>[s.id,s]));
+  assert.deepEqual(six.parse(output(['北山公园']),sample),['first']);
+  assert.throws(()=>six.parse(output(['first','同名景区']),sample),/第 2 项.*first.*second/);
+  assert.throws(()=>six.parse(output(['四级景区']),sample),/官方等级不是 5A/);
+  assert.throws(()=>six.parse(output(['北山']),sample),/未匹配/);
 });
 
 test('manual selections mark visited and track only the user’s changes',()=>{

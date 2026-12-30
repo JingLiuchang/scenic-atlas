@@ -6,10 +6,21 @@ class ScenicMap {
       this.geo[kind]=collection.features.map(f=>this.prepare(f));
     }
     this.records=[]; this.targets=[]; this.clusterViews=[]; this.pointers=new Map(); this.bind();
-    this.ro=new ResizeObserver(()=>{this.size();this.fit()}); this.ro.observe(canvas);
+    this.ro = new ResizeObserver(() => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width && (this.w !== rect.width || this.h !== rect.height)) {
+        this.size();
+        this.fit();
+      }
+    });
+    this.ro.observe(canvas);
     this.size();
   }
   prepare(f) {
+    if (f.bbox && f.geometry.type === 'Point') {
+      const [west, south, east, north] = f.bbox;
+      return {...f.properties, path:null, bounds:[west*this.ratio, -north, east*this.ratio, -south]};
+    }
     const path=new Path2D(), bounds=[Infinity,Infinity,-Infinity,-Infinity], g=f.geometry;
     const line=(points,closed)=>{if(!points?.length)return;points.forEach(([lon,lat],i)=>{const x=lon*this.ratio,y=-lat;i?path.lineTo(x,y):path.moveTo(x,y);bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y)});if(closed)path.closePath()};
     if(g.type==='MultiPolygon') g.coordinates.forEach(poly=>poly.forEach(r=>line(r,true)));
@@ -27,17 +38,158 @@ class ScenicMap {
     const margin=visible?detail.getBoundingClientRect():{width:0,height:0};
     this.left=0;this.top=0;this.right=Math.max(160,this.w-(!small&&visible?margin.width+32:0));
     this.bottom=Math.max(120,this.h-(small&&visible?margin.height+10:0));
-    this.ax=(this.left+this.right)/2;this.ay=(this.top+this.bottom)/2+8;
+    if (this.routePoints) this.right = Math.max(130,this.w - (small ? 43 : 58));
+    this.ax=(this.left+this.right)/2;
+    this.ay=(this.top+this.bottom)/2+(this.routePoints ? 0 : small && visible ? 23 : 8);
     document.querySelector('.map-area').style.setProperty('--detail-height',margin.height+'px');
   }
   visibleBounds(){return [this.cx-this.ax/this.zoom,this.cy-this.ay/this.zoom,this.cx+(this.w-this.ax)/this.zoom,this.cy+(this.h-this.ay)/this.zoom]}
   xy(lon,lat){return [(lon*this.ratio-this.cx)*this.zoom+this.ax,(-lat-this.cy)*this.zoom+this.ay]}
   world(x,y){return [((x-this.ax)/this.zoom+this.cx)/this.ratio,-((y-this.ay)/this.zoom+this.cy)]}
-  setData(records,selected,prov,city,fit=false) {this.records=records;this.selected=selected;this.province=prov;this.city=city;this.room();if(fit)this.fit();else this.redraw()}
+  setData(records, selected, prov, city, fit = false, area = null) {
+    this.routePoints = null;
+    this.area = area;
+    this.records = records;
+    this.selected = selected;
+    this.province = prov;
+    this.city = city;
+    this.room();
+    if (fit) this.fit();
+    else this.redraw();
+  }
+  setRoute(points, origin, fit, roundTrip = false) {
+    this.area = null;
+    this.selected = null;
+    this.city = this.province = null;
+    this.records = [];
+    this.routePoints = points;
+    this.roundTrip = roundTrip;
+    this.origin = origin;
+    this.room();
+    if (fit) this.fit();
+    else this.redraw();
+  }
+  drawRadius() {
+    const {origin, radius} = this.area;
+    const [x,y] = this.xy(origin.lng,origin.lat);
+    const g = this.g;
+    const ry = radius / 111.2 * this.zoom;
+    const rx = ry * this.ratio / Math.max(0.05,Math.cos(origin.lat*Math.PI/180));
+    g.save();
+    g.beginPath();
+    g.ellipse(x,y,rx,ry,0,0,Math.PI*2);
+    g.fillStyle = '#28684c12';
+    g.fill();
+    g.setLineDash([5,5]);
+    g.strokeStyle = '#24604ccd';
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.restore();
+    this.text('定居点',x,y-12,11,'#184735',680,'#fffdf7');
+    g.fillStyle = '#204c73';
+    g.beginPath();
+    g.arc(x,y,5,0,Math.PI*2);
+    g.fill();
+  }
+  drawRoute() {
+    if (!this.routePoints.length) return;
+    const g = this.g;
+    const points = this.routePoints.map((point,i) => ({...point, number:i+1}));
+    if (this.origin) points.unshift({...this.origin,number:0});
+    const positions = points.map(point => this.xy(point.lng,point.lat));
+    g.save();
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    for (const [x,y] of positions) g.lineTo(x,y);
+    if (this.roundTrip && positions.length > 2) g.closePath();
+    g.strokeStyle = '#fffcf6de';
+    g.lineWidth = 6;
+    g.stroke();
+    g.strokeStyle = '#23644d';
+    g.lineWidth = 3;
+    g.setLineDash([7,5]);
+    g.stroke();
+    g.setLineDash([]);
+    const pins = [];
+    for (const [i,point] of points.entries()) {
+      const [x,y] = positions[i];
+      if (x < -42 || y < -42 || x > this.w+42 || y > this.h+42) continue;
+      let px=x, py=y;
+      for (let attempt=0; attempt<40 && pins.some(p=>Math.hypot(px-p.x,py-p.y)<30); attempt++) {
+        const angle = attempt * 2.4;
+        const reach = Math.sqrt(attempt+3)*19;
+        px = Math.max(18,Math.min(this.right-18,x+Math.cos(angle)*reach));
+        py = Math.max(18,Math.min(this.h-18,y+Math.sin(angle)*reach));
+      }
+      if (px !== x || py !== y) {
+        g.strokeStyle='#214d3d';
+        g.lineWidth=1;
+        g.beginPath();
+        g.moveTo(x,y);
+        g.lineTo(px,py);
+        g.stroke();
+      }
+      pins.push({x:px,y:py,point});
+    }
+    const boxes = pins.map(p => [p.x-17,p.y-17,p.x+17,p.y+17]);
+    boxes.push([this.right-5, this.h-237, this.w, this.h], [0,this.h-42,84,this.h]);
+    for (const {x,y,point} of pins) {
+      const spot = point.spot;
+      const name = spot ? spot.shortName || spot.name : '出发地';
+      const color = spot ? '#154e40' : '#8e5e23';
+      g.fillStyle = color;
+      g.strokeStyle = '#fffef7';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.arc(x,y,14,0,Math.PI*2);
+      g.fill();
+      g.stroke();
+      this.text(String(point.number || '起'),x,y,13,'#fffefa',730,null);
+      const label = name.length > 10 ? name.slice(0,9)+'…' : name;
+      g.font = '620 12px "PingFang SC",system-ui';
+      const width = Math.ceil(g.measureText(label).width)+14;
+      const positions = [[x,y-31],[x,y+31],[x+width/2+19,y],[x-width/2-19,y]];
+      let rect;
+      for (const [cx,cy] of positions) {
+        const left = cx-width/2, right = cx+width/2;
+        if (left<5 || right>this.w-5 || cy<15 || cy>this.h-15) continue;
+        if (boxes.some(b=>left<b[2] && right>b[0] && cy-12<b[3] && cy+12>b[1])) continue;
+        rect = [left,cy-12,right,cy+12];
+        boxes.push(rect);
+        g.fillStyle = '#fffef9f5';
+        g.beginPath();
+        g.roundRect(left,cy-12,width,24,6);
+        g.fill();
+        this.text(label,cx,cy,12,color,620,null);
+        break;
+      }
+      if (spot) this.targets.push({x,y,r:18,one:spot,rect,label:spot.displayName});
+    }
+    g.restore();
+  }
   fit(){
+    this.autoFit = true;
     if(this.clusterViews.length){this.clusterViews.length=0;this.events.clusterViewChanged()}
     if(!this.w||!this.h)return;
     this.room();
+    if (this.routePoints?.length) {
+      const points = this.origin ? [this.origin,...this.routePoints] : this.routePoints;
+      this.setBounds(this.pointBounds(points), true);
+      return;
+    }
+    if (this.area?.radius && !this.selected && !this.province) {
+      const {origin,radius} = this.area;
+      const ry = radius / 111.2;
+      const rx = ry * this.ratio / Math.max(0.05,Math.cos(origin.lat*Math.PI/180));
+      const x = origin.lng * this.ratio, y = -origin.lat;
+      this.setBounds([x-rx,y-ry,x+rx,y+ry]);
+      return;
+    }
+    if (this.area?.fitMatches && !this.selected && this.records.length && !this.province) {
+      this.setBounds(this.pointBounds(this.records));
+      return;
+    }
     let b=this.city?.bounds||this.province?.bounds;
     if(!this.province&&!this.city)b=[73*this.ratio,-53.8,135.5*this.ratio,-18.2];
     if(this.province?.code==='460000'&&!this.city)b=[108.4*this.ratio,-20.25,111.25*this.ratio,-17.9];
@@ -46,8 +198,24 @@ class ScenicMap {
     this.setBounds(b);
   }
   pointBounds(rows){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const s of rows){const x=s.lng*this.ratio,y=-s.lat;b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}return b}
-  setBounds(b){const w=Math.max(130,this.right-40),h=Math.max(120,this.bottom-(innerWidth<=640?74:96));this.cx=(b[0]+b[2])/2;this.cy=(b[1]+b[3])/2;this.zoom=Math.max(3,Math.min(12000,w/Math.max(.08,b[2]-b[0]),h/Math.max(.08,b[3]-b[1])));this.redraw()}
-  zoomAt(mult,x=this.ax,y=this.ay){const pt=this.world(x,y);this.zoom=Math.max(3,Math.min(20000,this.zoom*mult));this.cx=pt[0]*this.ratio-(x-this.ax)/this.zoom;this.cy=-pt[1]-(y-this.ay)/this.zoom;this.redraw()}
+  setBounds(bounds,route=false) {
+    const width = Math.max(92,this.right-(route ? 80 : 48));
+    const height = Math.max(64,this.bottom-(route ? 107 : innerWidth <= 640 ? 107 : 124));
+    this.cx = (bounds[0] + bounds[2])/2;
+    this.cy = (bounds[1] + bounds[3])/2;
+    this.zoom = Math.max(3, Math.min(12000, width/Math.max(.14,bounds[2]-bounds[0]),
+      height/Math.max(.12,bounds[3]-bounds[1])));
+    if (this.selected && this.city) {
+      const [x,y] = this.xy(this.selected.lng,this.selected.lat);
+      const side = Math.min(this.right*.2,73);
+      const top = Math.min(this.bottom*.66,120);
+      // Keep the pin below the toolbar and away from the detail sheet.
+      this.cx += (x - Math.max(side,Math.min(this.right-side,x)))/this.zoom;
+      this.cy += (y - Math.max(top,Math.min(this.bottom-36,y)))/this.zoom;
+    }
+    this.redraw();
+  }
+  zoomAt(mult,x=this.ax,y=this.ay){this.autoFit=false;const pt=this.world(x,y);this.zoom=Math.max(3,Math.min(20000,this.zoom*mult));this.cx=pt[0]*this.ratio-(x-this.ax)/this.zoom;this.cy=-pt[1]-(y-this.ay)/this.zoom;this.redraw()}
   backFromCluster(){
     const previous=this.clusterViews.pop();
     if(!previous)return false;
@@ -64,6 +232,7 @@ class ScenicMap {
     el.addEventListener('pointermove',e=>{
       const p=pos(e),old=this.pointers.get(e.pointerId);
       if(old) {
+        this.autoFit = false;
         if(this.pointers.size===2) {
           const other=[...this.pointers].find(([id])=>id!==e.pointerId)?.[1];if(other){const d=Math.hypot(old.x-other.x,old.y-other.y),n=Math.hypot(p.x-other.x,p.y-other.y);if(d>1&&n>1)this.zoomAt(n/d,(other.x+old.x)/2,(other.y+old.y)/2)}
           this.moved=true;
@@ -82,24 +251,29 @@ class ScenicMap {
   click(p){
     if(this.events.pick?.(this.world(p.x,p.y)))return;
     const hit=this.hit(p);
+    if (this.routePoints) {
+      if (hit?.one) this.events.spot(hit.one);
+      return;
+    }
     if(hit){if(hit.one)this.events.spot(hit.one);else if(hit.rows){const rows=hit.rows;
       const prov=new Set(rows.map(r=>r.province)),city=new Set(rows.map(r=>r.city));
       if(!this.province&&prov.size===1){this.events.province(rows[0].province);return}
       if(this.province&&!this.city&&city.size===1){this.events.city(rows[0].city);return}
       const b=this.pointBounds(rows);if(Math.max(b[2]-b[0],b[3]-b[1])*this.zoom<8){this.events.group(rows);return}
+      this.autoFit = false;
       this.clusterViews.push({cx:this.cx,cy:this.cy,zoom:this.zoom});
       const old=this.zoom;this.setBounds(b);if(this.zoom<old*1.25){this.zoom=old*1.65;this.redraw()}
       this.events.clusterViewChanged();
     }return}
     const [lon,lat]=this.world(p.x,p.y),ctx=this.g;ctx.save();ctx.setTransform(1,0,0,1,0,0);
-    const find=features=>features.find(f=>ctx.isPointInPath(f.path,lon*this.ratio,-lat,'evenodd'));
+    const find=features=>features.find(f=>f.path&&ctx.isPointInPath(f.path,lon*this.ratio,-lat,'evenodd'));
     const hitCity=this.province&&!this.city?find(this.geo.cities.filter(c=>c.parent===this.province.code&&c.level!=='municipality')):null;
     const hitProvince=find(this.geo.provinces);ctx.restore();
     if(hitCity&&this.events.geoCity(hitCity))return;
     if(hitProvince&&hitProvince.code!==this.province?.code)this.events.geoProvince(hitProvince);
   }
   pathLayer(features,stroke,fill,width=1){const g=this.g, vb=this.vb;g.lineJoin='round';g.lineWidth=width/this.zoom;
-    for(const f of features){const b=f.bounds;if(b[2]<vb[0]||b[3]<vb[1]||b[0]>vb[2]||b[1]>vb[3])continue;if(fill){g.fillStyle=fill;g.fill(f.path,'evenodd')}if(stroke){g.strokeStyle=stroke;g.stroke(f.path)}}}
+    for(const f of features){if(!f.path)continue;const b=f.bounds;if(b[2]<vb[0]||b[3]<vb[1]||b[0]>vb[2]||b[1]>vb[3])continue;if(fill){g.fillStyle=fill;g.fill(f.path,'evenodd')}if(stroke){g.strokeStyle=stroke;g.stroke(f.path)}}}
   text(s,x,y,size,color,bold=500,stroke='rgba(245,246,225,.8)',serif=false){const g=this.g;g.font=bold+' '+size+'px '+(serif?'"Songti SC", Georgia, serif':'"PingFang SC",system-ui,sans-serif');g.textAlign='center';g.textBaseline='middle';if(stroke){g.strokeStyle=stroke;g.lineWidth=2.3;g.lineJoin='round';g.strokeText(s,x,y)}g.fillStyle=color;g.fillText(s,x,y)}
   inset(){
     const g=this.g,x=20,y=this.h-167,w=70,h=92,r=this.ratio;
@@ -111,15 +285,61 @@ class ScenicMap {
     for(const f of [...this.geo.provinces,...this.geo.islands]){g.strokeStyle='#64836d';g.lineWidth=.7/z;g.stroke(f.path)}
     g.restore();this.text('南海诸岛',x+w/2,y+h-10,10,'#566c59',550,null);g.restore();
   }
+  drawPointLabel(target,used,occupied) {
+    const {x,y,one} = target;
+    const name = one.shortName || one.name;
+    const label = name.length > 10 ? name.slice(0,9) + '…' : name;
+    this.g.font = '580 12px "PingFang SC",system-ui';
+    const width = Math.ceil(this.g.measureText(label).width) + 6;
+    const gap = width/2+10;
+    for (const [px,py] of [[x+gap,y],[x-gap,y],[x,y-16],[x,y+16]]) {
+      if (px-width/2<3 || px+width/2>this.right-3 || py<12 || py>this.bottom-12 || used(px,py,width,17)) continue;
+      this.text(label,px,py,12,'#204d3b',580,'#fcfbefee');
+      occupied.push([px,py,width+4,18]);
+      target.rect = [px-width/2,py-10,px+width/2,py+10];
+      return;
+    }
+  }
+  drawTerrain() {
+    const g = this.g, image = this.terrain;
+    if (!image.complete || !image.naturalWidth) return;
+    const left = 45*this.ratio, width = 120*this.ratio;
+    g.drawImage(image,left,-67,width,67);
+    if (this.zoom > 120) {
+      g.save();
+      g.fillStyle = '#f7f7e8';
+      g.globalAlpha = Math.min(.48,(this.zoom-120)/900);
+      g.fillRect(this.vb[0],this.vb[1],this.vb[2]-this.vb[0],this.vb[3]-this.vb[1]);
+      g.restore();
+    }
+  }
+  softenEdges() {
+    // The terrain and neighboring land outlines are clipped to one rectangle.
+    // Blend their four edges before drawing any domestic layers or markers.
+    const g = this.g, r = this.ratio;
+    const [left,top,right,bottom] = this.vb;
+    const fade = (x0,y0,x1,y1,color) => {
+      const gradient = g.createLinearGradient(x0,y0,x1,y1);
+      gradient.addColorStop(0,color);
+      gradient.addColorStop(1,color+'00');
+      g.fillStyle = gradient;
+      g.fillRect(left,top,right-left,bottom-top);
+    };
+    if (top < -59) fade(0,-66,0,-59,'#e8ebdb');
+    if (bottom > -7) fade(0,-1,0,-7,'#c4dcde');
+    if (left < 56*r) fade(46*r,0,56*r,0,'#c4dcde');
+    if (right > 154*r) fade(164*r,0,154*r,0,'#c4dcde');
+  }
   draw(){
     if(!this.w||!this.h)return;
     const g=this.g,d=this.dpr,z=this.zoom;this.vb=this.visibleBounds();this.targets=[];
     g.setTransform(d,0,0,d,0,0);g.fillStyle='#c4dcde';g.fillRect(0,0,this.w,this.h);
     g.setTransform(d*z,0,0,d*z,d*(this.ax-this.cx*z),d*(this.ay-this.cy*z));
-    if(this.terrain.complete&&this.terrain.naturalWidth)g.drawImage(this.terrain,45*this.ratio,-67,120*this.ratio,67);
+    this.drawTerrain();
     this.pathLayer(this.geo.neighbors,'#9aa79277',null,.7);
     this.pathLayer(this.geo.rivers.filter(f=>z>30||f.rank<6), '#72aeb793',null,z>70?1.15:.8);
     this.pathLayer(this.geo.lakes,null,'#9ac6cc');
+    this.softenEdges();
     this.pathLayer(this.geo.provinces,'#6e886fc7','#6e987512',z>45?1.18:.95);
     this.pathLayer(this.geo.islands,'#829b8f',null,1);
     if(this.province){this.pathLayer(this.geo.cities.filter(c=>c.parent===this.province.code&&c.level!=='municipality'),'#8e9c82b0',null,.9);this.pathLayer([this.province],'#4d785d','#72a7680b',1.65)}
@@ -128,6 +348,7 @@ class ScenicMap {
     const labels=[['蒙 古',103.2,46.8],['俄 罗 斯',122,55.1],['哈萨克斯坦',70,45.3],['吉尔吉斯斯坦',72.7,40.6],['印 度',80.7,23.7],['尼泊尔',83.3,28.1],['不丹',90.9,27.5],['缅 甸',95.6,20.6],['越 南',106.4,15.7],['老 挝',101.5,19.8],['朝 鲜',127,40.2],['韩国',128,36],['日 本',136.7,35.3]];
     if(z<120){for(const [s,lon,lat]of labels){const [x,y]=this.xy(lon,lat);this.text(s,x,y,13,'#828d77',500,'#e5e7d0b3',true)}
       for(const [s,lon,lat]of [['东 海',125.1,28.2],['黄 海',123.3,35.8],['南 海',113.5,16.1],['日 本 海',133.5,40.5]]){const [x,y]=this.xy(lon,lat);this.text(s,x,y,13,'#63939e',500,'#c9e2e666',true)}}
+    if (this.area?.radius) this.drawRadius();
     const occupied=[];
     const used=(x,y,w,h)=>occupied.some(r=>Math.abs(r[0]-x)<(r[2]+w)/2&&Math.abs(r[1]-y)<(r[3]+h)/2);
     const points=[];
@@ -142,11 +363,36 @@ class ScenicMap {
     clusters.sort((a,b)=>b.rows.length-a.rows.length);
     const merged=[];for(const b of clusters){const a=merged.find(a=>Math.abs(a.x-b.x)<24&&Math.abs(a.y-b.y)<22);if(!a){merged.push(b);continue}const n=a.rows.length+b.rows.length;a.x=(a.x*a.rows.length+b.x*b.rows.length)/n;a.y=(a.y*a.rows.length+b.y*b.rows.length)/n;a.rows.push(...b.rows)}
     const selected=this.selected?this.xy(this.selected.lng,this.selected.lat):null;
-    if(selected)occupied.push([selected[0],selected[1]-15,70,35]);
+    if (selected) occupied.push([selected[0],selected[1]-28,110,68]);
+    if (this.area?.radius) {
+      const [homeX,homeY] = this.xy(this.area.origin.lng,this.area.origin.lat);
+      occupied.push([homeX,homeY-8,52,32]);
+    }
+    if (!this.routePoints) {
+      occupied.push([157,29,314,61]);
+      if (!this.selected && this.area?.hasFilters && innerWidth<=860) occupied.push([80,76,160,40]);
+      if (!this.selected || innerWidth>640) occupied.push([143,this.h-28,286,55]);
+    }
+    occupied.push([this.right-24,this.bottom-118,54,171]);
+    occupied.push([this.routePoints && innerWidth<=760 ? 42 : this.right-38,this.h-22,80,46]);
     for(const b of merged){const n=b.rows.length,r=n===1?4.6:n<10?9.5:n<100?12.2:14.4;occupied.push([b.x,b.y,r*2+3,r*2+4])}
-    const names=this.province&&z>25?this.geo.cities.filter(c=>c.parent===this.province.code&&c.level!=='municipality'):this.geo.provinces;
-    for(const f of names){const [x,y]=this.xy(...f.center);if(x<0||x>this.w||y<0||y>this.h)continue;const s=f.short||f.name;const size=z>32?12:11,w=s.length*size;
-      for(const dy of [0,-19,19,-33,33]){if(!used(x,y+dy,w,12)){this.text(s,x,y+dy,size,'#53684f',590,'#f0f0d7c4');occupied.push([x,y+dy,w+2,13]);break}}}
+    // Show city names at local scales even when zooming freely or filtering by radius.
+    const showCities = this.province ? z>25 : z>72;
+    const names = showCities ? this.geo.cities.filter(c => this.province ?
+      c.parent === this.province.code && c.level !== 'municipality' :
+      c.level !== 'district' || z>260) : this.geo.provinces;
+    for (const f of names) {
+      const [x,y] = this.xy(...f.center);
+      const label = f.short || f.name;
+      const size = z>32 ? 12 : 11, w = label.length*size;
+      if (x<w/2 || x>this.w-w/2 || y<0 || y>this.h) continue;
+      for (const dy of [0,-19,19,-33,33]) {
+        if (y+dy<9 || y+dy>this.h-10 || used(x,y+dy,w,12)) continue;
+        this.text(label,x,y+dy,size,'#53684f',590,'#f0f0d7c4');
+        occupied.push([x,y+dy,w+2,13]);
+        break;
+      }
+    }
     for(const b of merged){const n=b.rows.length,one=b.rows[0];let r=n===1?4.6:n<10?9.5:n<100?12.2:14.4;
       const amber=b.rows.every(s=>s.level===4);
       g.beginPath();g.arc(b.x,b.y,r+(n===1?1.1:3.0),0,Math.PI*2);g.fillStyle=n===1?'#ffffeac9':amber?'#f2d9a5aa':'#c1d5b1bd';g.fill();
@@ -156,13 +402,17 @@ class ScenicMap {
         if(n===1){g.fillStyle='#765193';g.fill()}
       }
       if(n>1)this.text(String(n),b.x,b.y+.2,n>999?9:10.5,'#fffff6',700,null);
-      this.targets.push({x:b.x,y:b.y,r:r+4,one:n===1?one:null,rows:b.rows,label:n===1?one.displayName:n+' 处景区 · 点击展开'});
+      this.targets.push({x:b.x,y:b.y,r:n===1?12:r+4,one:n===1?one:null,rows:b.rows,label:n===1?one.displayName:n+' 处景区 · 点击展开'});
+    }
+    if (z>48 || this.records.length<=36) {
+      for (const target of this.targets) if (target.one) this.drawPointLabel(target,used,occupied);
     }
     if(selected){const [x,y]=selected,s=this.selected;const title=s.shortName||s.displayName;const label=title.length>10?title.slice(0,9)+'…':title;g.font='650 13px "PingFang SC",system-ui';const w=g.measureText(label).width+19;
       g.save();g.translate(x,y);g.shadowColor='#293a3055';g.shadowBlur=4;g.shadowOffsetY=2;g.beginPath();g.moveTo(0,1);g.bezierCurveTo(-4,-6,-13,-12,-13,-21);g.arc(0,-21,13,Math.PI,2*Math.PI);g.bezierCurveTo(13,-12,4,-5,0,1);g.fillStyle=this.events.isPersonalSix(s)?'#765193':'#18513e';g.fill();g.shadowBlur=0;g.strokeStyle='#fffef0';g.lineWidth=2;g.stroke();g.beginPath();g.arc(0,-21,4.1,0,Math.PI*2);g.fillStyle='#f2de94';g.fill();g.restore();
-      const bx=x-w/2,by=y-59;g.beginPath();g.roundRect(bx,by,w,22,5);g.fillStyle='#fffef4';g.fill();g.strokeStyle='#78987a';g.lineWidth=1;g.stroke();this.text(label,x,by+11,12,'#23543d',680,null);this.targets.push({x,y:y-16,r:18,rect:[bx,by,bx+w,by+22],one:s,label:title});
+      const bx=x<0||x>this.right ? x-w/2 : Math.max(4,Math.min(this.right-w-4,x-w/2)),by=y-59;g.beginPath();g.roundRect(bx,by,w,22,5);g.fillStyle='#fffef4';g.fill();g.strokeStyle='#78987a';g.lineWidth=1;g.stroke();this.text(label,bx+w/2,by+11,12,'#23543d',680,null);this.targets.push({x,y:y-16,r:18,rect:[bx,by,bx+w,by+22],one:s,label:title});
     }
-    if(!this.province&&z<26&&this.right>480&&this.h>500)this.inset();
+    if (!this.province && z<26 && this.right>480 && this.h>500 && !this.routePoints?.length) this.inset();
+    if (this.routePoints) this.drawRoute();
     const scaleKm=56/z*111.32*Math.cos((-this.cy)*Math.PI/180)/this.ratio;
     document.querySelector('#scale-text').textContent=(scaleKm>=5?Math.round(scaleKm/5)*5:scaleKm.toFixed(scaleKm<1?2:1))+' km';
   }

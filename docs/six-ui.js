@@ -4,7 +4,17 @@ function showSixWelcome() {
     if(localStorage.getItem(key))return;
     localStorage.setItem(key,'shown');
   } catch {}
-  if(!Object.values(marks).some(AtlasSix.includes))sixSeedDialog('welcome');
+  if (Object.values(marks).some(AtlasSix.includes)) return;
+  const intro = $('#detail .detail-intro');
+  if (!intro) return;
+  intro.insertAdjacentHTML('afterend',
+    '<div class="welcome-banner"><button id="start-rating">' + ic('star') + '选出你心里的 6A' + ic('chev') + '</button>' +
+    '<button id="skip-rating">暂时跳过</button></div>');
+  $('#start-rating').onclick = () => {
+    $('.welcome-banner').remove();
+    sixSeedDialog('welcome');
+  };
+  $('#skip-rating').onclick = () => $('.welcome-banner').remove();
 }
 
 function sixSeedDialog(origin='import') {
@@ -24,8 +34,8 @@ function sixSeedDialog(origin='import') {
   const list=$('#six-options'), search=$('#six-search'), status=$('#six-count');
   const count=()=>{status.textContent='已选 '+selected.size+' 处'};
   function render() {
-    const term=search.value.trim().toLowerCase();
-    const matches=term?ranked.filter(s=>s.searchable.includes(term)):ranked;
+    const terms = AtlasExplore.words(search.value);
+    const matches = terms.length ? ranked.filter(s => AtlasExplore.matches(s,terms)) : ranked;
     list.innerHTML=matches.slice(0,limit).map(s=>
       '<label class="six-option"><input type="checkbox" value="'+esc(s.id)+'" '+(selected.has(s.id)?'checked':'')+
       '><span><strong>'+esc(s.displayName)+'</strong><small>'+esc(s.province+' · '+s.city)+' · '+s.level+'A'+
@@ -52,8 +62,7 @@ function sixSeedDialog(origin='import') {
       if(!button.isConnected || !$('#modal').open)return;
       if(fromFootprints){
         $('#modal').close();
-        view.footTab='six';
-        renderFoot();
+        switchFootTab('six');
         $('#foot-page [data-action="six-rate"]').focus({preventScroll:true});
         toast('个人 6A 评分已保存');
       }else sixImportDialog();
@@ -88,8 +97,8 @@ function sixImportDialog() {
   };
   $('#six-show').onclick=()=>{
     $('#modal').close();setPage('explore',false);
-    Object.assign(view,{level:'6',type:'',status:'',search:''});scope();
-    if(innerWidth<=860)document.body.classList.add('drawer-open');
+    Object.assign(view,defaultFilters,{level:'6'});scope();
+    if(innerWidth<=860)drawer(true);
   };
   input.oninput=async()=>{
     feedback.classList.remove('six-error');

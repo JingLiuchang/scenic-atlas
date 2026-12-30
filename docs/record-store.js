@@ -70,12 +70,21 @@ class AtlasRecordStore {
     let count=0;
     await this.transact(current=>{
       const doc=AtlasRecords.merge(this.state,current||AtlasRecords.empty());
-      for(const {id,field,value} of changes){
-        const old=field==='home'?doc.home:doc.spots[id]?.[field];
-        if(old?.value===value||(!old&&value===false))continue;
-        const revision={value,t:Math.max(Date.now(),(old?.t||0)+1),by:this.writer};
-        if(field==='home')doc.home=revision;
-        else (doc.spots[id]||(doc.spots[id]={}))[field]=revision;
+      for (const change of changes) {
+        const {id, field} = change;
+        const shared = field === 'home' || field === 'trip';
+        if (!shared && (!AtlasRecords.validId(id) || !AtlasRecords.flags.includes(field))) {
+          throw Error('无法保存此景区记录。');
+        }
+        const old = shared ? doc[field] : doc.spots[id]?.[field];
+        let value = change.update ? change.update(old?.value) : change.value;
+        if (field === 'trip') value = AtlasRecords.parseTrip(value);
+        if (field === 'journal') value = AtlasRecords.parseJournal(value);
+        if (field === 'home') value = AtlasRecords.parseHome(value);
+        if (JSON.stringify(old?.value) === JSON.stringify(value) || (!old && (value === false || value === null))) continue;
+        const revision = {value, t:Math.max(Date.now(),(old?.t || 0)+1), by:this.writer};
+        if (shared) doc[field] = revision;
+        else (doc.spots[id] ||= {})[field] = revision;
         count++;
       }
       return doc;

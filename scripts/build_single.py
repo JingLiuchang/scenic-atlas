@@ -1,4 +1,4 @@
-"""Generate the standalone mobile/desktop HTML with no third-party dependencies."""
+"""Bundle the static atlas, including all regional details, in one offline HTML file."""
 from pathlib import Path
 import argparse
 import base64
@@ -13,34 +13,31 @@ def main():
     args = parser.parse_args()
     site = Path(__file__).resolve().parents[1] / "docs"
     page = (site / "index.html").read_text(encoding="utf-8")
-    data = {"data/" + p.name: json.loads(p.read_bytes())
-            for p in sorted((site / "data").iterdir()) if p.suffix in {".json", ".geojson"}}
-    encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
-    pack = base64.b64encode(gzip.compress(encoded, mtime=0)).decode()
-    assets = {"assets/" + p.name: ["image/webp" if p.suffix == ".webp" else "image/jpeg",
-                                    base64.b64encode(p.read_bytes()).decode()]
-              for p in sorted((site / "assets").iterdir()) if p.is_file()}
-    loader = """
-window.ATLAS_ASSETS=Object.fromEntries(Object.entries(ASSETS).map(([p,[type,s]])=>[p,URL.createObjectURL(new Blob([Uint8Array.from(atob(s),v=>v.charCodeAt(0))],{type}))]));
-window.ATLAS_READY=(async()=>{
- const bytes=Uint8Array.from(atob("PAYLOAD"),v=>v.charCodeAt(0));
- const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
- window.ATLAS_DATA=await new Response(stream).json();
-})();
-"""
-    loader = loader.replace("Object.entries(ASSETS)", "Object.entries(" + json.dumps(assets) + ")")
-    loader = loader.replace("PAYLOAD", pack)
+
+    files = {}
+    for folder in ("data", "assets"):
+        for path in sorted((site / folder).rglob("*")):
+            if path.suffix not in {".json", ".geojson", ".webp", ".jpg"}:
+                continue
+            payload = path.read_bytes()
+            if folder == "data":
+                payload = gzip.compress(payload, mtime=0)
+            files[path.relative_to(site).as_posix()] = base64.b64encode(payload).decode()
+
     css = (site / "style.css").read_text(encoding="utf-8")
-    page = re.sub(r'<link rel="stylesheet" href="style\.css(?:\?v=\d+)?">', lambda _: "<style>" + css + "</style>", page)
-    page = page.replace('<script src="icons.js">', "<script>" + loader + '</script><script src="icons.js">')
+    page = re.sub(r'<link rel="stylesheet" href="style\.css(?:\?v=\d+)?">',
+                  lambda _: "<style>" + css + "</style>", page)
+    loader = (site / "standalone.js").read_text(encoding="utf-8")
+    bundle = '<script type="application/json" id="atlas-files">' + json.dumps(files) + "</script>"
+    page = page.replace("<script src=", bundle + "<script>" + loader + "</script><script src=", 1)
 
     def inline(match):
+        if match[1] == "offline.js":
+            return ""
         source = (site / match[1]).read_text(encoding="utf-8")
-        if match[1] == "app.js":
-            source = source.replace("init().catch(err=>", "window.ATLAS_READY.then(init).catch(err=>")
         return "<script>" + source.replace("</script", "<\\/script") + "</script>"
 
-    page = re.sub(r'<script src="([a-z-]+\.js)(?:\?v=\d+)?"></script>', inline, page)
+    page = re.sub(r'<script src="([a-z0-9-]+\.js)(?:\?v=\d+)?"></script>', inline, page)
     args.output.write_text(page, encoding="utf-8")
 
 

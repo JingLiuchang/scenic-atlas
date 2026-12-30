@@ -559,3 +559,13 @@ button .ic {flex:none}
 }
 #pack-progress {display:block;width:100%;height:8px;margin:22px 0 10px;accent-color:var(--green)}
 #save-html {text-decoration:none}
+#route-tools {position:absolute;left:15px;top:15px;display:flex;align-items:center;gap:11px;max-width:calc(100% - 30px);pointer-events:none}
+#route-context {pointer-events:auto;min-height:36px;padding:6px 10px;font-size:13px}
+#route-context .ic {width:15px;color:inherit}
+#route-context[aria-pressed=true] {background:#1f594a;border-color:#1f594a;color:white}
+#route-range {font-size:12px;font-weight:580;color:#2e5a4a;text-shadow:0 0 4px #fffff5,0 0 4px #fffff5}
+@media(max-width:760px) {
+  #route-tools {left:10px;top:9px;gap:8px}
+  #route-context {font-size:12px;min-height:32px;padding:5px 8px}
+  #route-range {font-size:11px}
+}

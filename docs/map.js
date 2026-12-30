@@ -5,6 +5,14 @@ class ScenicMap {
     for(const [kind,collection] of Object.entries(geo)) {
       this.geo[kind]=collection.features.map(f=>this.prepare(f));
     }
+    this.routeTools = document.querySelector('#route-tools');
+    this.rangeNote = document.querySelector('#route-range');
+    this.showLandmarks = true;
+    document.querySelector('#route-context').onclick = event => {
+      this.showLandmarks = !this.showLandmarks;
+      event.currentTarget.setAttribute('aria-pressed',this.showLandmarks);
+      this.redraw();
+    };
     this.records=[]; this.targets=[]; this.clusterViews=[]; this.pointers=new Map(); this.bind();
     this.ro = new ResizeObserver(() => {
       const rect = canvas.getBoundingClientRect();
@@ -91,8 +99,76 @@ class ScenicMap {
     g.arc(x,y,5,0,Math.PI*2);
     g.fill();
   }
+  routeRanges() {
+    const first = this.routePoints[0];
+    const [x,y] = this.xy(first.lng,first.lat);
+    if (x<0 || y<0 || x>this.w || y>this.h) return '';
+    // 111.2 km per latitude degree; match the projection horizontally as well.
+    const target = Math.max(40,Math.min(this.w,this.h)/5.5) * 111.2/this.zoom;
+    const unit = [0.25,0.5,1,2,5,10,20,50,100,200].reduce((a,b) =>
+      Math.abs(a-target) < Math.abs(b-target) ? a : b);
+    const ry = unit*this.zoom/111.2;
+    const rx = ry*this.ratio / Math.max(.05,Math.cos(first.lat*Math.PI/180));
+    const g = this.g;
+    g.save();
+    g.strokeStyle = '#33634f55';
+    g.lineWidth = 1;
+    g.setLineDash([3,4]);
+    g.fillStyle = '#95c3ae15';
+    for (let i=1; i<=8; i++) {
+      g.beginPath();
+      g.ellipse(x,y,rx*i,ry*i,0,0,2*Math.PI);
+      if (i<=3) g.fill();
+      g.stroke();
+      if (rx*i>this.w && ry*i>this.h) break;
+    }
+    g.restore();
+    return '距第 1 站 · 每圈约 ' + (unit<1 ? unit*1000 + ' 米' : unit + ' 公里');
+  }
+  routeLandmarks(boxes,positions) {
+    const stops = new Set(this.routePoints.map(p => p.spot.id));
+    const occupied = boxes.map(([l,t,r,b]) => [(l+r)/2,(t+b)/2,r-l,b-t]);
+    // Keep labels and tappable dots off the route line, including a possible return leg.
+    const line = this.roundTrip ? [...positions,positions[0]] : positions;
+    const segments = line.slice(1).map(([x,y],i) => {
+      const [a,b] = line[i];
+      return {cx:(x+a)/2, cy:(y+b)/2, dx:x-a, dy:y-b};
+    });
+    const used = (x,y,w,h) => {
+      if (occupied.some(b => Math.abs(x-b[0])<(w+b[2])/2 && Math.abs(y-b[1])<(h+b[3])/2)) return true;
+      return segments.some(({cx,cy,dx,dy}) => {
+        if (Math.abs(x-cx)>(w+Math.abs(dx))/2 || Math.abs(y-cy)>(h+Math.abs(dy))/2) return false;
+        return 2*Math.abs((x-cx)*dy-(y-cy)*dx) <= w*Math.abs(dy) + h*Math.abs(dx);
+      });
+    };
+    const limit = Math.min(22,Math.max(5,Math.round(this.w*this.h/15000)));
+    let count = 0;
+    for (const spot of this.events.landmarks()) {
+      if (stops.has(spot.id)) continue;
+      const [x,y] = this.xy(spot.destination.lng,spot.destination.lat);
+      if (x<12 || y<15 || x>this.w-12 || y>this.h-15 || used(x,y,22,22)) continue;
+      const target = {x,y,r:13,one:spot,landmark:true,label:spot.displayName};
+      this.drawPointLabel(target,used,occupied);
+      if (!target.rect) continue;
+      const g = this.g;
+      g.beginPath();
+      g.arc(x,y,4.6,0,2*Math.PI);
+      g.fillStyle = this.events.isPersonalSix(spot) ? '#765193' : spot.level === 5 ? '#598467' : '#bd843e';
+      g.fill();
+      g.strokeStyle = '#fffef5';
+      g.lineWidth = 1.5;
+      g.stroke();
+      occupied.push([x,y,18,18]);
+      // Numbered stops always win a hit test when the touch targets overlap.
+      this.targets.unshift(target);
+      if (++count>=limit) break;
+    }
+  }
   drawRoute() {
     if (!this.routePoints.length) return;
+    const local = !this.routeTools.hidden;
+    const note = local && this.showLandmarks ? this.routeRanges() : '';
+    if (this.rangeNote.textContent !== note) this.rangeNote.textContent = note;
     const g = this.g;
     const points = this.routePoints.map((point,i) => ({...point, number:i+1}));
     if (this.origin) points.unshift({...this.origin,number:0});
@@ -134,6 +210,7 @@ class ScenicMap {
     }
     const boxes = pins.map(p => [p.x-17,p.y-17,p.x+17,p.y+17]);
     boxes.push([this.right-5, this.h-237, this.w, this.h], [0,this.h-42,84,this.h]);
+    if (local) boxes.push([0,0,note ? 258 : 112,innerWidth<=760 ? 43 : 57]);
     for (const {x,y,point} of pins) {
       const spot = point.spot;
       const name = spot ? spot.shortName || spot.name : '出发地';
@@ -149,7 +226,10 @@ class ScenicMap {
       const label = name.length > 10 ? name.slice(0,9)+'…' : name;
       g.font = '620 12px "PingFang SC",system-ui';
       const width = Math.ceil(g.measureText(label).width)+14;
-      const positions = [[x,y-31],[x,y+31],[x+width/2+19,y],[x-width/2-19,y]];
+      const side = x<this.ax ? -1 : 1;
+      const outer = [x+side*(width/2+19),y];
+      const inner = [x-side*(width/2+19),y];
+      const positions = local ? [outer,[x,y-31],[x,y+31],inner] : [[x,y-31],[x,y+31],outer,inner];
       let rect;
       for (const [cx,cy] of positions) {
         const left = cx-width/2, right = cx+width/2;
@@ -166,6 +246,7 @@ class ScenicMap {
       }
       if (spot) this.targets.push({x,y,r:18,one:spot,rect,label:spot.displayName});
     }
+    if (local && this.showLandmarks) this.routeLandmarks(boxes,positions);
     g.restore();
   }
   fit(){
@@ -203,8 +284,9 @@ class ScenicMap {
     const height = Math.max(64,this.bottom-(route ? 107 : innerWidth <= 640 ? 107 : 124));
     this.cx = (bounds[0] + bounds[2])/2;
     this.cy = (bounds[1] + bounds[3])/2;
-    this.zoom = Math.max(3, Math.min(12000, width/Math.max(.14,bounds[2]-bounds[0]),
-      height/Math.max(.12,bounds[3]-bounds[1])));
+    const compact = route && (this.origin || this.routePoints.length > 1);
+    this.zoom = Math.max(3, Math.min(12000, width/Math.max(compact ? .052 : .14,bounds[2]-bounds[0]),
+      height/Math.max(compact ? .035 : .12,bounds[3]-bounds[1])));
     if (this.selected && this.city) {
       const [x,y] = this.xy(this.selected.lng,this.selected.lat);
       const side = Math.min(this.right*.2,73);
@@ -412,6 +494,7 @@ class ScenicMap {
       const bx=x<0||x>this.right ? x-w/2 : Math.max(4,Math.min(this.right-w-4,x-w/2)),by=y-59;g.beginPath();g.roundRect(bx,by,w,22,5);g.fillStyle='#fffef4';g.fill();g.strokeStyle='#78987a';g.lineWidth=1;g.stroke();this.text(label,bx+w/2,by+11,12,'#23543d',680,null);this.targets.push({x,y:y-16,r:18,rect:[bx,by,bx+w,by+22],one:s,label:title});
     }
     if (!this.province && z<26 && this.right>480 && this.h>500 && !this.routePoints?.length) this.inset();
+    this.routeTools.hidden = !this.routePoints?.length || z<200;
     if (this.routePoints) this.drawRoute();
     const scaleKm=56/z*111.32*Math.cos((-this.cy)*Math.PI/180)/this.ratio;
     document.querySelector('#scale-text').textContent=(scaleKm>=5?Math.round(scaleKm/5)*5:scaleKm.toFixed(scaleKm<1?2:1))+' km';

@@ -185,8 +185,9 @@ function returnToSelection() {
   }
   const previous = resultReturn;
   clearSelectionHistory();
-  Object.assign(view,previous.view,{selected:null});
-  setPage(previous.view.page);
+  const {page,...state} = previous.view;
+  Object.assign(view,state,{selected:null});
+  setPage(page);
   if (view.page === 'explore') {
     $('#result-list').scrollTop = previous.scroll;
     if (innerWidth <= 860) drawer(true);
@@ -380,6 +381,10 @@ async function toggleMark(id,k){
 }
 function setPage(name, render=true) {
   const previous = view.page;
+  if (previous !== name) {
+    clearTimeout(toastTimer);
+    $('#toast').classList.remove('show');
+  }
   view.page = name;
   const explore = name === 'explore';
   const trip = name === 'trip';
@@ -668,6 +673,7 @@ async function init(){
  const terrain=new Image();terrain.onload=()=>map?.redraw();terrain.src=asset('assets/terrain.webp');
  const ev={spot:s=>selectSpot(s,true),province:name=>scope(catalog.find(s=>s.province===name)?.provinceCode||''),city:name=>{const s=filtered.find(s=>s.city===name);if(s)scope(s.provinceCode,s.cityCode)},geoProvince:p=>scope(p.code),geoCity:c=>{if(!catalog.some(s=>s.cityCode===c.code&&s.provinceCode===view.province))return false;scope(view.province,c.code);return true},pick:([lng,lat])=>{if(!picking)return false;if(lng< -180||lng>180||lat< -85||lat>85){toast('请选择有效的地图位置');return true}showPick(false);pointDialog(lng,lat);return true},group:showGroup};
  ev.clusterViewChanged=()=>updateRegionBack();
+ ev.landmarks = () => catalog;
  ev.isPersonalSix=s=>AtlasSix.includes(marks[s.id]);
  map = new ScenicMap($('#map'),geo,terrain,ev);
  for (const layer of backgroundLayers) addBackgroundLayer(layer);

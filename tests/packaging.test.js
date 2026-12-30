@@ -15,6 +15,9 @@ function checkBundle(html) {
   assert.doesNotMatch(html,/<script src=|<link rel="stylesheet"|function offlineDownload/);
   assert.match(html,/window\.ATLAS_LOCAL =/);
   assert.match(html,/class ScenicMap/);
+  assert.match(html,/class AlbumStore/);
+  assert.match(html,/id="album-extras">[\s\S]*?const AlbumMedia[\s\S]*?const AlbumForms[\s\S]*?<\/template>/);
+  assert.match(html,/\.album-heading\s*\{/);
   const files = JSON.parse(html.match(/id="atlas-files">([^<]+)<\/script>/)[1]);
   const expected = [];
   for (const dir of ['assets','data','data/regions']) {
@@ -39,6 +42,33 @@ test('Python single-file build embeds every data file and asset intact', () => {
     const file = path.join(dir,'offline.html');
     execFileSync('python3',[path.join(root,'scripts/build_single.py'),file]);
     checkBundle(fs.readFileSync(file,'utf8'));
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test('unlisted images and personal records are not copied into a public map', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'atlas-allowlist-'));
+  try {
+    const data = path.join(dir,'data');
+    const assets = path.join(dir,'assets');
+    fs.mkdirSync(data);
+    fs.mkdirSync(assets);
+    fs.writeFileSync(path.join(data,'features.json'),JSON.stringify([{photo:'public.jpg'}]));
+    fs.writeFileSync(path.join(data,'catalog.json'),JSON.stringify([{provinceCode:'510000'}]));
+    fs.writeFileSync(path.join(assets,'personal.jpg'),'private');
+    fs.writeFileSync(path.join(data,'atlas-records.json'),'private');
+    const command = [
+      'import json, runpy, sys',
+      'from pathlib import Path',
+      'paths = runpy.run_path(sys.argv[1])["public_files"](Path(sys.argv[2]))',
+      'print(json.dumps(paths))'
+    ].join('\n');
+    const files=JSON.parse(execFileSync('python3',['-c',command,path.join(root,'scripts/build_single.py'),dir],{encoding:'utf8'}));
+    assert.ok(files.includes('assets/public.jpg'));
+    assert.ok(files.includes('data/regions/510000.json'));
+    assert.ok(!files.includes('assets/personal.jpg'));
+    assert.ok(!files.includes('data/atlas-records.json'));
   } finally {
     fs.rmSync(dir,{recursive:true,force:true});
   }

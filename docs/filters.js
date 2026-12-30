@@ -1,4 +1,4 @@
-const defaultFilters = {level:'', type:'', status:'', search:'', order:'', radius:0, duration:'', themes:[], footIds:null};
+const defaultFilters = {level:'', type:'', status:'', search:'', order:'', radius:0, duration:'', themes:[], footIds:null, albumMap:false};
 const durations = {'2':'2 小时内', '4':'半天内', '8':'一天内', long:'多日'};
 let distances = new Map();
 let distanceOrigin = null;
@@ -50,8 +50,11 @@ function drawFilters() {
       '<span>来自我的足迹</span><button data-action="clear-filters">清除筛选</button>' :
       '<span>' + esc($('#region-label').textContent) + '</span><button data-action="national-results">查看全国结果</button>';
   }
+  $('#album-return').hidden = !view.albumMap;
+  $('.map-area').classList.toggle('album-map',view.albumMap);
+  if (view.albumMap) tip.innerHTML = '<span>照片地图</span><button data-album="return">返回相册</button>';
   const mobile = $('#filter-summary');
-  mobile.hidden = !count || !!view.selected;
+  mobile.hidden = !count || !!view.selected || view.albumMap;
   if (!mobile.hidden) {
     mobile.innerHTML = '<button data-action="show-results">' + fmt(filtered.length) + ' 处景区 ' + ic('chev') + '</button>' +
       '<button data-action="clear-filters" aria-label="清除筛选">' + ic('close') + '</button>';

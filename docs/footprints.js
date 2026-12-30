@@ -9,6 +9,8 @@ function footMatch(spot, tab) {
 function switchFootTab(tab) {
   view.footTab = tab;
   Object.assign(footState,{search:'',province:'',limit:48});
+  $('#foot-page').scrollTop = 0;
+  if (tab === 'album') PhotoAlbum.reset();
   renderFoot();
 }
 
@@ -27,6 +29,8 @@ function renderFoot() {
   const tabs = Object.entries(footLabels).map(([key,name]) =>
     '<button data-foot="' + key + '" class="' + (view.footTab===key?'active':'') + '" aria-pressed="' +
     (view.footTab===key) + '">' + name + ' <span>' + fmt(counts[key]) + '</span></button>').join('');
+  const allTabs = '<div class="foot-tabs with-album">' + tabs + PhotoAlbum.tab() + '</div>';
+  if (view.footTab==='album') return PhotoAlbum.render(panel,allTabs);
   const filterBar = '<div class="foot-filter"><label class="search-wrap">' + ic('search') +
     '<input type="search" id="foot-search" placeholder="搜索景区、城市或手记" aria-label="搜索我的足迹"></label>' +
     '<select id="foot-province" aria-label="按省份查看足迹"><option value="">全部省份</option>' +
@@ -39,7 +43,7 @@ function renderFoot() {
     '<button class="six-import-button" data-action="six-rate">' + ic('star') + '手动评 6A</button>' +
     '<button class="secondary" data-action="data">' + ic('layers') + '备份与同步</button>' +
     '<span class="smallnote" data-sync-message>' + esc(cloudSync?.message || '仅保存在此设备') + '</span></div>' +
-    '<div class="foot-tabs">' + tabs + '</div>' +
+    allTabs +
     (counts[view.footTab] ? filterBar : '') + '<div id="foot-rows"></div>';
   $('.foot-hero').style.backgroundImage = 'linear-gradient(95deg,rgba(17,58,46,.96),rgba(25,66,51,.76)),url("' + asset('assets/lijiver.jpg') + '")';
   if ($('#foot-search')) {
@@ -103,8 +107,9 @@ function renderFootRows() {
   panel.innerHTML = '<div class="footgrid">' + rows.slice(0,footState.limit).map(spot => {
     const entry = marks[spot.id].journal;
     const card = row(spot,'footcard');
-    if (!entry) return card;
-    return '<div class="journal-card">' + card + '<button class="journal-preview" data-journal="' + esc(spot.id) + '">' +
+    const photos = PhotoAlbum.badge(spot);
+    if (!entry) return photos ? '<div class="journal-card">' + card + photos + '</div>' : card;
+    return '<div class="journal-card">' + card + photos + '<button class="journal-preview" data-journal="' + esc(spot.id) + '">' +
       (entry.date?'<time>' + esc(entry.date) + ' 到访</time>':'') +
       (entry.note?'<span>' + esc(entry.note) + '</span>':'') + '</button></div>';
   }).join('') + '</div>' + (rows.length > footState.limit ?

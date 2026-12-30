@@ -44,7 +44,7 @@ class ScenicMap {
   room() {
     const detail=document.querySelector('#detail'), visible=detail&&!detail.hidden, small=innerWidth<=640;
     const margin=visible?detail.getBoundingClientRect():{width:0,height:0};
-    this.left=0;this.top=0;this.right=Math.max(160,this.w-(!small&&visible?margin.width+32:0));
+    this.left=0;this.top=this.area?.album ? 78 : 0;this.right=Math.max(160,this.w-(!small&&visible?margin.width+32:0));
     this.bottom=Math.max(120,this.h-(small&&visible?margin.height+10:0));
     if (this.routePoints) this.right = Math.max(130,this.w - (small ? 43 : 58));
     this.ax=(this.left+this.right)/2;
@@ -280,8 +280,8 @@ class ScenicMap {
   }
   pointBounds(rows){const b=[Infinity,Infinity,-Infinity,-Infinity];for(const s of rows){const x=s.lng*this.ratio,y=-s.lat;b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)}return b}
   setBounds(bounds,route=false) {
-    const width = Math.max(92,this.right-(route ? 80 : 48));
-    const height = Math.max(64,this.bottom-(route ? 107 : innerWidth <= 640 ? 107 : 124));
+    const width = Math.max(92,this.right-(route || this.area?.album ? 80 : 48));
+    const height = Math.max(64,this.bottom-this.top-(route ? 107 : innerWidth <= 640 ? 107 : 124));
     this.cx = (bounds[0] + bounds[2])/2;
     this.cy = (bounds[1] + bounds[3])/2;
     const compact = route && (this.origin || this.routePoints.length > 1);
@@ -329,7 +329,10 @@ class ScenicMap {
     el.addEventListener('pointerleave',()=>tip.hidden=true);
     el.addEventListener('keydown',e=>{if(['+','=','-','_','Home','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();if(e.key==='Home')this.fit();else if(['+','=','-','_'].includes(e.key))this.zoomAt(['-','_'].includes(e.key)?1/1.5:1.5);else{const k=65/this.zoom;if(e.key==='ArrowLeft')this.cx-=k;if(e.key==='ArrowRight')this.cx+=k;if(e.key==='ArrowUp')this.cy-=k;if(e.key==='ArrowDown')this.cy+=k;this.redraw()}}});
   }
-  hit(p){return [...this.targets].reverse().find(t=>Math.hypot(p.x-t.x,p.y-t.y)<=t.r||(t.rect&&p.x>=t.rect[0]&&p.x<=t.rect[2]&&p.y>=t.rect[1]&&p.y<=t.rect[3]))}
+  hit(p) {
+    const contains=rect=>rect && p.x>=rect[0] && p.x<=rect[2] && p.y>=rect[1] && p.y<=rect[3];
+    return [...this.targets].reverse().find(t=>Math.hypot(p.x-t.x,p.y-t.y)<=t.r || contains(t.rect) || contains(t.labelRect));
+  }
   click(p){
     if(this.events.pick?.(this.world(p.x,p.y)))return;
     const hit=this.hit(p);
@@ -373,12 +376,15 @@ class ScenicMap {
     const label = name.length > 10 ? name.slice(0,9) + '…' : name;
     this.g.font = '580 12px "PingFang SC",system-ui';
     const width = Math.ceil(this.g.measureText(label).width) + 6;
-    const gap = width/2+10;
-    for (const [px,py] of [[x+gap,y],[x-gap,y],[x,y-16],[x,y+16]]) {
+    const gap = width/2+(target.photo?35:10);
+    const positions = target.photo ? [[x,y+43],[x,y-44],[x+gap,y],[x-gap,y]] : [[x+gap,y],[x-gap,y],[x,y-16],[x,y+16]];
+    for (const [px,py] of positions) {
       if (px-width/2<3 || px+width/2>this.right-3 || py<12 || py>this.bottom-12 || used(px,py,width,17)) continue;
       this.text(label,px,py,12,'#204d3b',580,'#fcfbefee');
       occupied.push([px,py,width+4,18]);
-      target.rect = [px-width/2,py-10,px+width/2,py+10];
+      const area=[px-width/2,py-10,px+width/2,py+10];
+      if (target.photo) target.labelRect=area;
+      else target.rect=area;
       return;
     }
   }
@@ -436,14 +442,15 @@ class ScenicMap {
     const points=[];
     for(const s of this.records){const [x,y]=this.xy(s.lng,s.lat);if(x< -30||x>this.w+30||y< -30||y>this.h+30)continue;if(s.id===this.selected?.id)continue;points.push({x,y,s})}
     // World-anchored cells keep groups stable while the user pans.
-    const cell=z<25?57:z<70?48:z<260?40:33,buckets=new Map();
+    const album = this.area?.album;
+    const cell=album ? 66 : z<25?57:z<70?48:z<260?40:33,buckets=new Map();
     for(const p of points){const col=Math.floor((p.s.lng*this.ratio*z)/cell),row=Math.floor((-p.s.lat*z)/cell),key=col+','+row;
       let b=buckets.get(key);if(!b){b={x:0,y:0,rows:[]};buckets.set(key,b)}b.x+=p.x;b.y+=p.y;b.rows.push(p.s)}
     const clusters=[];
     for(const b of buckets.values()){b.x/=b.rows.length;b.y/=b.rows.length;clusters.push(b)}
     // Unite overly close neighbours along cell borders so labels stay distinct.
     clusters.sort((a,b)=>b.rows.length-a.rows.length);
-    const merged=[];for(const b of clusters){const a=merged.find(a=>Math.abs(a.x-b.x)<24&&Math.abs(a.y-b.y)<22);if(!a){merged.push(b);continue}const n=a.rows.length+b.rows.length;a.x=(a.x*a.rows.length+b.x*b.rows.length)/n;a.y=(a.y*a.rows.length+b.y*b.rows.length)/n;a.rows.push(...b.rows)}
+    const merged=[];for(const b of clusters){const a=merged.find(a=>Math.abs(a.x-b.x)<(album?54:24)&&Math.abs(a.y-b.y)<(album?58:22));if(!a){merged.push(b);continue}const n=a.rows.length+b.rows.length;a.x=(a.x*a.rows.length+b.x*b.rows.length)/n;a.y=(a.y*a.rows.length+b.y*b.rows.length)/n;a.rows.push(...b.rows)}
     const selected=this.selected?this.xy(this.selected.lng,this.selected.lat):null;
     if (selected) occupied.push([selected[0],selected[1]-28,110,68]);
     if (this.area?.radius) {
@@ -457,7 +464,7 @@ class ScenicMap {
     }
     occupied.push([this.right-24,this.bottom-118,54,171]);
     occupied.push([this.routePoints && innerWidth<=760 ? 42 : this.right-38,this.h-22,80,46]);
-    for(const b of merged){const n=b.rows.length,r=n===1?4.6:n<10?9.5:n<100?12.2:14.4;occupied.push([b.x,b.y,r*2+3,r*2+4])}
+    for(const b of merged){const n=b.rows.length,r=album?27:n===1?4.6:n<10?9.5:n<100?12.2:14.4;occupied.push([b.x,b.y,r*2+3,r*2+4])}
     // Show city names at local scales even when zooming freely or filtering by radius.
     const showCities = this.province ? z>25 : z>72;
     const names = showCities ? this.geo.cities.filter(c => this.province ?
@@ -476,6 +483,7 @@ class ScenicMap {
       }
     }
     for(const b of merged){const n=b.rows.length,one=b.rows[0];let r=n===1?4.6:n<10?9.5:n<100?12.2:14.4;
+      if (album && PhotoAlbum.drawPin(this,b)) continue;
       const amber=b.rows.every(s=>s.level===4);
       g.beginPath();g.arc(b.x,b.y,r+(n===1?1.1:3.0),0,Math.PI*2);g.fillStyle=n===1?'#ffffeac9':amber?'#f2d9a5aa':'#c1d5b1bd';g.fill();
       g.beginPath();g.arc(b.x,b.y,r,0,Math.PI*2);g.fillStyle=n===1?(amber?'#c68b42':'#236e4f'):(amber?'#bd9149':n<10?'#7b9e70':n<100?'#5a8661':'#396c4f');g.fill();g.strokeStyle='#f4f5dc';g.lineWidth=1;g.stroke();
@@ -486,7 +494,7 @@ class ScenicMap {
       if(n>1)this.text(String(n),b.x,b.y+.2,n>999?9:10.5,'#fffff6',700,null);
       this.targets.push({x:b.x,y:b.y,r:n===1?12:r+4,one:n===1?one:null,rows:b.rows,label:n===1?one.displayName:n+' 处景区 · 点击展开'});
     }
-    if (z>48 || this.records.length<=36) {
+    if (album || z>48 || this.records.length<=36) {
       for (const target of this.targets) if (target.one) this.drawPointLabel(target,used,occupied);
     }
     if(selected){const [x,y]=selected,s=this.selected;const title=s.shortName||s.displayName;const label=title.length>10?title.slice(0,9)+'…':title;g.font='650 13px "PingFang SC",system-ui';const w=g.measureText(label).width+19;

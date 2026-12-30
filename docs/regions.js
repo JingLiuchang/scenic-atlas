@@ -1,5 +1,5 @@
 // The online app and the offline packer use the same published paths and version.
-const dataURL = path => path + (path.startsWith('data/') ? '?v=9' : '?v=10');
+const dataURL = path => path + (path.startsWith('data/') ? '?v=9' : '?v=11');
 const mapLayers = ['provinces','cities','islands'];
 const backgroundLayers = ['neighbors','rivers','lakes'];
 const layerPath = layer => 'data/' + layer + '.geojson';

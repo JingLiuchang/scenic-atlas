@@ -57,6 +57,7 @@ function update({fit=false, keepList=false}={}) {
     origin:home ? mapPoint(home) : null,
     radius:home ? view.radius : 0,
     hasFilters:!$('#filter-summary').hidden,
+    album:view.albumMap,
     fitMatches:Boolean(view.search.trim() || view.status || view.level === '6' || view.footIds)
   };
   map.setData(filtered,current,province,city,fit,area);
@@ -77,7 +78,7 @@ function row(spot, kind='result', km=distances.get(spot.id)) {
   const flags = (state.visited ? '<span title="去过" aria-label="去过">' + ic('check') + '</span>' : '') +
     (state.want ? '<span title="想去" aria-label="想去">' + ic('bookmark') + '</span>' : '');
   return '<button class="' + kind + (selected ? ' selected' : '') + '" data-id="' + esc(spot.id) + '">' +
-    smallImage(spot) + '<span class="result-main"><span class="result-name">' + esc(spot.displayName) +
+    (view.albumMap && kind==='result' ? PhotoAlbum.mapThumb(spot) : smallImage(spot)) + '<span class="result-main"><span class="result-name">' + esc(spot.displayName) +
     '</span><span class="result-sub">' + grade(spot) + '<span class="row-place">' + esc(place) + '</span></span></span>' +
     '<span class="trailing">' + distance + '<span class="row-flags">' + (flags || (distance ? '' : ic('chev'))) + '</span></span></button>';
 }
@@ -90,6 +91,7 @@ function renderList(keep) {
   const empty = '<div class="empty">' + ic('search') + '没有符合条件的景区<br><button class="linkbtn" id="empty-reset">清除筛选条件</button></div>';
   list.innerHTML = filtered.length ? filtered.slice(0,view.limit).map(spot => row(spot)).join('') +
     (filtered.length > view.limit ? more : '') : empty;
+  if (view.albumMap) PhotoAlbum.mountThumbs(list);
   list.scrollTop = scroll;
 }
 function locationText(s){const p=regions.find(r=>r.code===s.provinceCode)?.name||s.province,c=cityGeo(s.cityCode,s.provinceCode)?.name||s.city;return p===c?p:p+' · '+c}
@@ -162,7 +164,7 @@ function selectSpot(spot, focus=true, source='map') {
     }
   }
   if (from !== 'explore' || source === 'nearby' || source === 'shared') Object.assign(view,defaultFilters);
-  Object.assign(view,{selected:spot.id,tab:'overview',near:''});
+  Object.assign(view,{selected:spot.id,tab:view.albumMap?'album':'overview',near:''});
   detailExpanded = true;
   setPage('explore',false);
   hideRegion();
@@ -281,6 +283,7 @@ function nearby(spot) {
 
 function detailBody(spot) {
   switch (view.tab) {
+    case 'album': return PhotoAlbum.spotPanel(spot);
     case 'nearby': return nearby(spot);
     case 'route': return transport(spot);
     case 'more': return spot.source ? details(spot) : AtlasRegions.status(spot);
@@ -315,7 +318,7 @@ function renderDetail({keepScroll=false}={}) {
     ic(type === '自然' ? 'leaf' : 'temple') + esc(type) + '景观</span>';
   const personal = AtlasSix.includes(state);
   const sixLabel = state.sixSeed ? '亲选 6A · 移除' : state.sixAI ? 'AI 推荐 6A · 移除' : state.visited ? '评为 6A' : '去过 · 评为 6A';
-  const tabButtons = [['overview','概览'],['route','交通'],['nearby','周边'],['more','资料']].map(([key,name]) =>
+  const tabButtons = [['overview','概览'],['route','交通'],['nearby','周边'],['album','相册'],['more','资料']].map(([key,name]) =>
     '<button data-tab="' + key + '" aria-pressed="' + (view.tab===key) + '" class="' + (view.tab===key?'active':'') + '">' + name + '</button>').join('');
   const media = photo ? '<button class="photo-credit" data-action="photo" aria-label="查看图片与署名" title="查看图片与署名">' +
     ic('camera') + '</button>' : '<button class="no-photo-link" data-action="find-photo">' + ic('camera') + '查找实景</button>';
@@ -336,11 +339,12 @@ function renderDetail({keepScroll=false}={}) {
     ic('star') + sixLabel + '</button><button data-action="journal">' + ic('pencil') + label + '</button>' +
     '<button data-action="spot-copy" aria-label="复制景区链接" title="复制景区链接">' + ic('link') + '</button></div>' +
     '<div class="detail-tabs">' + tabButtons + '</div>' +
-    '<div class="detail-tab-content">' + journal + detailBody(spot) + '</div></div></div>' +
+    '<div class="detail-tab-content">' + journal + (view.tab==='overview' ? PhotoAlbum.strip(spot) : '') + detailBody(spot) + '</div></div></div>' +
     '<div class="detail-actions"><button class="primary ' + (state.visited?'saved':'') + '" data-action="visited" aria-pressed="' + !!state.visited + '">' +
     ic('check') + (state.visited?'已去过':'标记去过') + '</button><button class="secondary ' + (state.want?'saved':'') +
     '" data-action="want" aria-pressed="' + !!state.want + '">' + ic('bookmark') + (state.want?'已想去':'想去') + '</button>' +
     tripButton(spot) + '</div>';
+  PhotoAlbum.mountThumbs(panel);
   const cover = panel.querySelector('.hero-img');
   if (photo) cover.onerror = () => {
     cover.onerror = null;
@@ -381,6 +385,7 @@ async function toggleMark(id,k){
 }
 function setPage(name, render=true) {
   const previous = view.page;
+  if (view.albumMap && previous==='explore' && name!=='explore') PhotoAlbum.leaveMap();
   if (previous !== name) {
     clearTimeout(toastTimer);
     $('#toast').classList.remove('show');
@@ -406,6 +411,7 @@ function setPage(name, render=true) {
   }
   if (name !== 'foot' && previous !== name) map.size();
   if (render) update({fit:true,keepList:true});
+  if (explore && previous==='foot') PhotoAlbum.restorePosition(render);
 }
 
 async function copyText(text,success) {
@@ -446,7 +452,7 @@ function photoModal(s,index=0){
  openModal('景区实景', '<img class="modal-photo" alt="'+esc(p.alt||s.displayName)+'" src="'+esc(assetPhoto(p))+'"><p class="modal-copy">'+esc(p.alt||s.displayName)+'</p><p class="smallnote">'+esc(p.author||'摄影来源见原图')+' · '+(lic?link(esc(p.license),lic):esc(p.license||''))+(p.photoUrl?' · '+link('原图与许可',p.photoUrl):'')+'<br>图片按页面尺寸缩放展示。</p>'+(pics.length>1?'<div class="route-links">'+pics.map((v,i)=>'<button data-gallery="'+i+'" aria-pressed="'+(index===i)+'">'+(index===i?ic('check'):'')+'第 '+(i+1)+' 张</button>').join('')+'</div>':''));
 }
 function about(){const five=catalog.filter(s=>s.level===5).length,four=catalog.length-five;
- openModal('数据与图源','<div class="modal-copy"><p>本版收录内地 '+new Set(catalog.map(s=>s.provinceCode)).size+' 个省级行政区的 '+fmt(catalog.length)+' 处景区，其中 5A 级 '+fmt(five)+' 处，4A 级 '+fmt(four)+' 处。5A 名录核对日期为 2026 年 10 月 20 日，4A 数据来自 2026 年 11 月 7 至 9 日的图集快照。等级及开放状态请以文旅部门最新公告为准。</p><hr class="spacerline"><p><strong>景区名录与导览</strong><br>基于 '+link('Atlas of China（2026）','https://www.atlasofchina.com/data/')+' 的景区及评级数据，依 '+link('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')+' 整理、中文化、合并联合评定单元。可在「资料」中核对条目和原文。'+link('文旅部 5A 级景区查询','https://zwfw.mct.gov.cn/wycx/5ajlyjq/')+'</p><p><strong>照片及百科资料</strong><br>照片按各自许可使用。点击照片上的相机可查看作者和原图。引自中文维基百科的文字保留条目链接与署名。缺少可用实景照片时显示景区位置图。</p><p><strong>地图</strong><br>省市轮廓来自 '+link('阿里云 DataV · 高德','https://datav.aliyun.com/portal/school/atlas/area_selector')+'，地形及河湖来自 '+link('Natural Earth','https://www.naturalearthdata.com/')+'（公共领域）。点位为旅游分布示意；同一评级单元有多处游览点时，地图取其中一个代表点。</p><p><strong>我的记录</strong><br>足迹、手记、行程和定居点保存在当前浏览器。启用同步后，记录也会写入你指定的 GitHub 私有仓库，提交历史可保留旧值。「我的足迹」提供 JSON 导出和导入。打开高德路线时，会将起终点传给高德地图。</p></div>');
+ openModal('数据与图源','<div class="modal-copy"><p>本版收录内地 '+new Set(catalog.map(s=>s.provinceCode)).size+' 个省级行政区的 '+fmt(catalog.length)+' 处景区，其中 5A 级 '+fmt(five)+' 处，4A 级 '+fmt(four)+' 处。5A 名录核对日期为 2026 年 10 月 20 日，4A 数据来自 2026 年 11 月 7 至 9 日的图集快照。等级及开放状态请以文旅部门最新公告为准。</p><hr class="spacerline"><p><strong>景区名录与导览</strong><br>基于 '+link('Atlas of China（2026）','https://www.atlasofchina.com/data/')+' 的景区及评级数据，依 '+link('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')+' 整理、中文化、合并联合评定单元。可在「资料」中核对条目和原文。'+link('文旅部 5A 级景区查询','https://zwfw.mct.gov.cn/wycx/5ajlyjq/')+'</p><p><strong>照片及百科资料</strong><br>照片按各自许可使用。点击照片上的相机可查看作者和原图。引自中文维基百科的文字保留条目链接与署名。缺少可用实景照片时显示景区位置图。</p><p><strong>地图</strong><br>省市轮廓来自 '+link('阿里云 DataV · 高德','https://datav.aliyun.com/portal/school/atlas/area_selector')+'，地形及河湖来自 '+link('Natural Earth','https://www.naturalearthdata.com/')+'（公共领域）。点位为旅游分布示意；同一评级单元有多处游览点时，地图取其中一个代表点。</p><p><strong>我的记录</strong><br>足迹、手记、行程和定居点保存在当前浏览器。启用同步后，记录也会写入你指定的 GitHub 私有仓库，提交历史可保留旧值。「我的足迹」提供 JSON 导出和导入。相册保存在本机，可单独导出或手动同步至私有仓库。打开高德路线时，会将起终点传给高德地图。</p></div>');
 }
 function homeChoices(){
  const seen=new Set();homeOptions=[];
@@ -584,6 +590,7 @@ function bind() {
       reset();
       return;
     }
+    if (button.dataset.album) return PhotoAlbum.handle(button);
     if (page) return setPage(page);
     if (action) return handleAction(action);
     if (tab) return showDetailTab(tab);
@@ -638,7 +645,7 @@ function bind() {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) modal.close();
   });
   document.addEventListener('keydown',event => {
-    if ($('#modal').open || event.isComposing) return;
+    if ($('#modal').open || $('#photo-viewer').open || event.isComposing) return;
     if (event.key === 'Escape') {
       if (picking) showPick(false);
       else if (!$('#region-pop').hidden) hideRegion();
@@ -682,6 +689,7 @@ async function init(){
  prep();
  homeChoices();
  await startPersonal();
+ PhotoAlbum.start();
  homeLabel();
  bind();
  view.selected = byId.has('jiuzhaigou') ? 'jiuzhaigou' : catalog[0]?.id;

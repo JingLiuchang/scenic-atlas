@@ -39,7 +39,9 @@ async function buildOfflinePage(signal, progress) {
   }
   const scriptTag = /<script src="([a-z0-9-]+\.js)\?v=\d+"><\/script>/g;
   const scripts = [...template.matchAll(scriptTag)].map(match => match[1]).filter(file => file !== 'offline.js');
-  const queue = ['style.css','standalone.js',...scripts,...offlinePaths(catalog,features)];
+  const styleTag = /<link rel="stylesheet" href="([a-z0-9-]+\.css)\?v=\d+">/g;
+  const styles = [...template.matchAll(styleTag)].map(match=>match[1]);
+  const queue = [...styles,'standalone.js',...scripts,...offlinePaths(catalog,features)];
   const total = queue.length;
   const files = {};
   const sources = {};
@@ -61,7 +63,7 @@ async function buildOfflinePage(signal, progress) {
   const payload = '<script type="application/json" id="atlas-files">' + JSON.stringify(files) + '</script>';
   let first = true;
   const html = template
-    .replace(/<link rel="stylesheet" href="style\.css\?v=\d+">/,() => '<style>' + sources['style.css'] + '</style>')
+    .replace(styleTag,(_,file) => '<style>' + sources[file] + '</style>')
     .replace(scriptTag,(_,file) => {
       if (file === 'offline.js') return '';
       const prefix = first ? payload + inline('standalone.js') : '';

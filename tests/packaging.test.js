@@ -113,3 +113,49 @@ test('do not export mixed versions of the site or silently skip a missing asset'
   context.fetch = name => name.startsWith('assets/terrain.webp') ? new Response('',{status:404}) : fetch(name);
   await assert.rejects(pack,/terrain\.webp/);
 });
+
+test('album tools wait for their dependencies and retry only the failed requests',async()=>{
+  const calls=[],messages=[],ready=[];
+  const files=new Map([...source('index.html').matchAll(/<span data-tool="(\w+)"><script src="([a-z-]+\.js)\?v=\d+">/g)]
+    .map(match=>[match[1],match[2]]));
+  const stubs={querySelector(selector) {
+    const src=files.get(selector.match(/"(\w+)"/)[1]);
+    assert.ok(src);
+    return {src,hasAttribute:key=>key==='src'};
+  }};
+  const panel={open:false,addEventListener(){}};
+  const context=vm.createContext({
+    $:selector=>selector==='#album-extras'?{content:stubs}:panel,
+    document:{
+      createElement:()=>({remove(){}}),addEventListener(){},
+      head:{append(script) {
+        calls.push(script.src);
+        const first=calls.filter(src=>src===script.src).length===1;
+        if (first && ['album-media.js','album-archive.js'].includes(script.src)) return script.onerror();
+        if (script.src!=='album-forms.js') vm.runInContext(source(script.src),context);
+        script.onload();
+      }}
+    },
+    AlbumData:require('../docs/album-store').AlbumData,
+    AlbumStore:class { async open(){} },recordStore:{writer:'test'},
+    syncScope:()=>'local',view:{page:'explore'},byId:new Map(),
+    AlbumForms:{add(){ready.push('add');},backup(api){ready.push('backup');return api.loadCloud();}},
+    toast:message=>messages.push(message)
+  });
+  vm.runInContext(source('album.js'),context);
+  const album=vm.runInContext('PhotoAlbum',context);
+  const click=action=>album.handle({dataset:{album:action},isConnected:true,closest:()=>null});
+  await album.start();
+  assert.deepEqual(calls,[]);
+  await click('add');
+  assert.deepEqual(ready,[]);
+  await click('add');
+  assert.deepEqual(ready,['add'],messages.join(' '));
+  assert.deepEqual(calls,['album-media.js','album-forms.js','album-media.js']);
+  await click('backup');
+  assert.equal(messages.length,2);
+  assert.ok(messages.every(msg=>msg.includes('重试')));
+  await click('backup');
+  assert.deepEqual(ready,['add','backup']);
+  assert.deepEqual(calls.slice(3),['album-archive.js','album-archive.js','album-cloud.js']);
+});

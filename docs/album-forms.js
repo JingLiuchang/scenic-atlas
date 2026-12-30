@@ -295,6 +295,8 @@ const AlbumForms = (() => {
     };
     if (check) check.onclick=()=>run(async()=>{
       say('正在检查私有仓库，请稍候…');show();
+      await api.loadCloud();
+      if (signal.aborted) return;
       const session=new AlbumCloud.Session(linked,store,signal,()=>cloudSync.api===linked);
       const plan=await session.inspect();
       if (signal.aborted) return;

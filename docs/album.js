@@ -1,7 +1,7 @@
 'use strict';
 
 const PhotoAlbum = (() => {
-  let store, ready=false, issue='', extras;
+  let store, ready=false, issue='';
   const filters = {mode:'time',query:'',year:'',place:'',limit:48};
   const observers = new WeakMap();
   function reset() { Object.assign(filters,{mode:'time',query:'',year:'',place:'',limit:48}); }
@@ -16,28 +16,36 @@ const PhotoAlbum = (() => {
     return error?.message || '相册操作未完成，请重试。';
   }
 
-  function activate() {
-    if (!extras) extras = Promise.allSettled([...document.querySelector('#album-extras').content.querySelectorAll('script')].map(stub =>
-      new Promise((resolve,reject)=>{
-        if (stub.dataset.loaded) return resolve();
-        const script = document.createElement('script');
-        script.async=false;
-        const done = () => { stub.dataset.loaded='true'; script.remove(); resolve(); };
-        if (stub.hasAttribute('src')) {
-          script.src = stub.src;
-          script.onload = done;
-          script.onerror = () => { script.remove(); reject(Error('相册工具未能载入，请检查网络并重试。')); };
-          document.head.append(script);
-        } else {
-          script.textContent = stub.textContent;
-          document.head.append(script);
-          done();
-        }
-      }))).then(results=>{
-        const failure=results.find(result=>result.status==='rejected');
-        if (failure) throw failure.reason;
-      });
-    return extras.catch(error=>{extras=null;throw error;});
+  // Load only what each action needs. Dependent tools evaluate after the media
+  // helpers, so a failed request can be retried without an uninitialised module.
+  const tools = new Map();
+  function loadTool(name) {
+    if (tools.has(name)) return tools.get(name);
+    const stub = $('#album-extras').content.querySelector('[data-tool="'+name+'"] script');
+    const task = new Promise((resolve,reject)=>{
+      const script = document.createElement('script');
+      const done = () => {script.remove();resolve();};
+      if (stub.hasAttribute('src')) {
+        script.src=stub.src;
+        script.onload=done;
+        script.onerror=()=>{
+          script.remove();
+          reject(Error('相册工具未能载入，请检查网络并重试。'));
+        };
+        document.head.append(script);
+      } else {
+        script.textContent=stub.textContent;
+        document.head.append(script);
+        done();
+      }
+    }).catch(error=>{tools.delete(name);throw error;});
+    tools.set(name,task);
+    return task;
+  }
+  async function activate(action) {
+    if (action==='edit') return loadTool('forms');
+    await Promise.all([loadTool('media'),loadTool('forms')]);
+    if (action==='story' || action==='backup') await loadTool('archive');
   }
 
   async function start() {
@@ -538,10 +546,11 @@ const PhotoAlbum = (() => {
       if (issue || !ready) throw Error(issue || '相册正在载入，请稍候。');
       if (action==='add' || action==='edit' || action==='backup' || action==='story') {
         button.disabled=true;
-        try { await activate(); }
+        try { await activate(action); }
         finally { button.disabled=false; }
         if (!button.isConnected || button.closest('dialog:not([open])')) return;
-        const api={store,bytes,visibleRows,errorText,name,reset,goAlbum,thumb,mountThumbs,displayDate};
+        const api={store,bytes,visibleRows,errorText,name,reset,goAlbum,thumb,mountThumbs,displayDate,
+          loadCloud:()=>loadTool('cloud')};
         if (action==='story') return AlbumForms.story(api);
         if (action==='add') return AlbumForms.add(api,byId.get(id));
         if (action==='edit' && row) return AlbumForms.edit(api,row);
